@@ -1,4 +1,4 @@
-const types={name:'Имя',phone:'Телефон',email:'Электронная почта',text:'Строка',long:'Текст',select:'Список',check:'Флажок'}
+const types={file:'Вложение',name:'Имя',phone:'Телефон',email:'Электронная почта',text:'Строка',long:'Текст',select:'Список',check:'Флажок'}
 function field(kind,label=types[kind],required=true){
   return {id:'f'+crypto.getRandomValues(new Uint32Array(2)).join(''),kind,label,required,options:[],parent:'',equals:''}
 }
@@ -10,9 +10,36 @@ function visible(form,answers){
     return true
   })
 }
+const templates=[
+  ['repair','Ремонт техники','Зависимое поле для модели ноутбука'],
+  ['visit','Запись на услугу','Услуга, контакты и удобное время'],
+  ['survey','Оценка сервиса','Анонимная оценка и комментарий'],
+  ['event','Регистрация','Участники и формат мероприятия'],
+  ['support','Поддержка','Описание проблемы и вложение'],
+  ['blank','Своя форма','Начать с имени и телефона']
+]
+function template(key){
+  const select=(label,options)=>({...field('select',label),options})
+  const base=(title,description,...fields)=>({title,description,fields,crm:false})
+  switch(key){
+    case 'visit': return base('Запись на услугу','Мы свяжемся с вами для подтверждения записи.',field('name'),field('phone'),select('Услуга',['Консультация','Диагностика','Обслуживание']),field('text','Желаемые дата и время'))
+    case 'survey': return base('Оценка сервиса','Помогите нам улучшить обслуживание.',select('Ваша оценка',['5','4','3','2','1']),field('long','Что можно улучшить?',false))
+    case 'event': return base('Регистрация на мероприятие','Оставьте контакты для приглашения.',field('name'),field('email'),select('Формат участия',['Очно','Онлайн']))
+    case 'support': return base('Обращение в поддержку','Приложите снимок экрана без личных данных.',field('email'),field('long','Описание проблемы'),field('file','Снимок экрана',false))
+    default:return base('','',field('name'),field('phone'))
+  }
+}
+function fileData(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader()
+    reader.onload=()=>resolve({name:file.name,content:reader.result.split(',')[1]})
+    reader.onerror=()=>reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+}
 const publicId=location.pathname.startsWith('/f/')?location.pathname.split('/')[2]:''
 const app=Vue.createApp({
-  data:()=>({types, publicId, token:publicId?'':sessionStorage.getItem('bz.forms')||'',password:'',
+  data:()=>({types,templates,config:null,step:0,startWith:"repair",workspace:"",setup:false, publicId, token:publicId?'':sessionStorage.getItem('bz.forms')||'',password:'',
     forms:[],form:null,id:'',opened:'',drag:-1,original:'',connected:false,version:'',tab:'edit',
     sent:false,busy:false,loading:true,light:false,message:'',error:false,website:'',answers:{},
     items:[],more:false,query:'',offset:0}),
@@ -50,16 +77,17 @@ const app=Vue.createApp({
         if(!res.ok){
           if(res.status===401)this.clear()
           const {detail}=await res.json().catch(()=>({}))
-          const errors={400:'Проверьте подключение CRM.',401:'Проверьте пароль или войдите заново.',404:'Форма недоступна.',
+          const errors={502:detail,507:detail,400:'Проверьте подключение CRM.',401:'Проверьте пароль или войдите заново.',404:'Форма недоступна.',
             409:'Данные изменились. Обновите страницу.',413:'Слишком большой объём данных.',429:'Слишком много запросов. Повторите через минуту.',
             422:publicId?('Проверьте значение поля'+(typeof detail==='string'?' «'+detail+'»':'')):'Проверьте название, подписи, варианты и условия полей.'}
+          if(path.startsWith('/api/settings')&&typeof detail==='string'&&res.status===422)throw Error(detail)
           throw Error(errors[res.status]||'Не удалось выполнить запрос')
         }
         return blob?await res.blob():await res.json()
       }catch(e){this.notify(e instanceof TypeError?'Нет связи с сервером':e.message,true);throw e}
     },
     clear(){
-      this.token='';sessionStorage.removeItem('bz.forms');this.form=null;this.forms=[];this.items=[]
+      this.tab='edit';this.token='';sessionStorage.removeItem('bz.forms');this.form=null;this.forms=[];this.items=[];this.config=null;this.setup=false;this.workspace=''
     },
     async login(){
       this.busy=true
@@ -74,8 +102,52 @@ const app=Vue.createApp({
     },
     async reload(id){
       const state=await this.api('/api/forms')
-      this.forms=state.forms;this.version=state.version;this.connected=state.connected
+      this.workspace=state.workspace;this.forms=state.forms;this.version=state.version;this.connected=state.connected
       this.choose(this.forms.find(f=>f.id===id)||this.forms[0],true)
+      if(state.setup)await this.settings(true)
+    },
+    async settings(first=false){
+      const cfg=await this.api('/api/settings')
+      this.config={...cfg,key:'',password:'',bot:''}
+      this.setup=first
+      this.step=1
+      this.previous=this.tab
+      this.tab='settings'
+    },
+    async configure(){
+      if(this.busy)return
+      this.busy=true
+      try{
+        const {hasBot,hasPassword,hasKey,...body}=this.config
+        const saved=await this.api('/api/settings',body)
+        this.config={...saved,key:'',password:'',bot:''}
+        this.workspace=saved.workspace;this.connected=saved.crm
+        if(this.setup){
+          this.setup=false;this.apply(this.startWith)
+        }
+        this.notify('Настройки сохранены')
+      }finally{this.busy=false}
+    },
+    async test(channel){
+      this.busy=true
+      try{await this.api('/api/settings/test/'+channel,{});this.notify('Тестовое сообщение отправлено')}
+      finally{this.busy=false}
+    },
+    apply(key){
+      if(this.dirty&&!confirm('Заменить текущие поля шаблоном?'))return
+      this.choose(null,true)
+      if(key==='repair')this.workshop()
+      else{
+        this.form=template(key)
+        this.opened=this.form.fields[0].id
+      }
+    },
+    async getFile(row){
+      const blob=await this.api('/api/files/'+row.id,null,true)
+      this.saveFile(blob,row.file)
+    },
+    alertStatus(value){
+      return {sent:'отправлено',pending:'в очереди',failed:'ошибка',cancelled:'отменено',retry:'повтор'}[value]
     },
     choose(item,force=false){
       if(!force&&(this.busy||(this.dirty&&!confirm('Оставить изменения без сохранения?'))))return
@@ -134,8 +206,13 @@ const app=Vue.createApp({
       if(this.busy)return
       this.busy=true
       try{
-        const answers=Object.fromEntries(visible(this.form,this.answers).map(f=>[f.id,this.answers[f.id]||'']))
-        await this.api('/api/public/'+publicId,{version:this.version,answers,website:this.website})
+        const fields=visible(this.form,this.answers)
+        const file=fields.find(f=>f.kind==='file')
+        const input=file && this.answers[file.id]
+        if(input && input.size>2097152)return this.notify('Выберите файл до 2 МБ.',true)
+        const upload=input?await fileData(input):null
+        const answers=Object.fromEntries(fields.filter(f=>f.kind!=='file').map(f=>[f.id,this.answers[f.id]||'']))
+        await this.api('/api/public/'+publicId,{version:this.version,answers,upload,website:this.website})
         this.sent=true
       }finally{this.busy=false}
     },
@@ -149,8 +226,11 @@ const app=Vue.createApp({
     },
     async download(ext){
       const blob=await this.api(this.path()+'&export='+ext,null,true)
+      this.saveFile(blob,'forms-'+this.id+'.'+ext)
+    },
+    saveFile(blob,name){
       const a=document.createElement('a')
-      a.href=URL.createObjectURL(blob);a.download='forms-'+this.id+'.'+ext;a.click()
+      a.href=URL.createObjectURL(blob);a.download=name;a.click()
       setTimeout(()=>URL.revokeObjectURL(a.href),10000)
     },
     async retry(id){await this.api('/api/retry/'+id,{});await this.inbox(this.offset)},

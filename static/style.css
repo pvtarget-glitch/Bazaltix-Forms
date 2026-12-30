@@ -59,3 +59,19 @@ footer{justify-content:center;margin-top:16px}
 .row input:not([type=checkbox]){width:auto;margin:0;max-width:100%}
 @media(max-width:1000px){.shell{grid-template-columns:1fr;align-content:start}aside{display:flex;gap:10px;overflow:auto;align-items:center;padding:12px 3vw;border:0}aside button{width:auto;min-width:max-content;margin:0}.entry{padding:8px 14px;min-width:170px}.entry strong{white-space:nowrap;display:block;overflow:hidden;text-overflow:ellipsis}aside .line{display:none}.work{padding-top:10px}}
 @media(max-width:740px){.split{grid-template-columns:1fr}.preview{position:static;max-height:none;padding:12px}.bz-card{padding:16px}.public{padding:10px}.brand{font-size:16px}nav{gap:12px}nav button{font-size:13px}.row{gap:6px}.work{padding-bottom:80px}}
+.preferences{max-width:820px;margin:32px auto;padding:0 20px 60px}
+.preferences article,.preferences .library,.preferences form>.line{margin:18px 0}
+.preferences .inline{font-size:18px;font-weight:650;margin:0 0 6px}
+.preferences .inline input{accent-color:var(--bz-accent)}
+.library{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.library button{text-align:left;padding:22px;min-height:110px}
+.library strong{font-size:17px}
+.library small{display:block;margin-top:8px}
+.library label{margin:0}
+.steps{display:flex;gap:8px;margin:20px 0}
+.steps span{flex:1;background:var(--bz-line);height:4px;border-radius:4px}
+.steps .done{background:var(--bz-accent)}
+.extras:not(:empty){margin-top:12px}
+.extras button{overflow-wrap:anywhere;max-width:100%}
+.templates{color:var(--bz-success)}
+@media(max-width:600px){.library{grid-template-columns:1fr}.library button{padding:14px;min-height:80px}.preferences{padding:0 12px}.preferences h1{font-size:21px}}

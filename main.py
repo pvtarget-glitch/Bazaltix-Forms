@@ -1,4 +1,8 @@
 import asyncio
+import base64
+import hmac
+import channels
+from urllib.parse import quote
 import csv
 import hashlib
 import io
@@ -18,12 +22,14 @@ from uuid import UUID, uuid4
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
+SIGNING = secrets.token_bytes(32)
 ROOT = Path(__file__).parent
 DB = ROOT / "data/forms.db"
 PASSWORD = os.getenv("ADMIN_PASSWORD", "")
@@ -53,6 +59,14 @@ def initialize():
     with database() as db:
         db.executescript("""
         PRAGMA journal_mode=WAL;
+        CREATE TABLE IF NOT EXISTS receipts(ticket TEXT PRIMARY KEY, expires INTEGER NOT NULL, fingerprint TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS expiry ON receipts(expires);
+        CREATE TABLE IF NOT EXISTS files(eid TEXT PRIMARY KEY, name TEXT NOT NULL, content BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS notifications(
+          eid TEXT NOT NULL, channel TEXT NOT NULL, target TEXT NOT NULL, message TEXT NOT NULL,
+          due REAL, attempts INTEGER DEFAULT 0, state TEXT DEFAULT 'pending', PRIMARY KEY(eid,channel)
+        );
+        CREATE INDEX IF NOT EXISTS notify_due ON notifications(due) WHERE due IS NOT NULL;
         CREATE TABLE IF NOT EXISTS forms (
           id TEXT PRIMARY KEY, draft TEXT NOT NULL, live TEXT, endpoint TEXT, rev INTEGER DEFAULT 1
         );
@@ -66,31 +80,33 @@ def initialize():
         """)
 
 
+def settings_file():
+    return DB.with_name("settings.json")
+
+
+def config():
+    return channels.load(settings_file()) or channels.Settings(
+        url=CRM, key=KEY, crm=bool(KEY and channels.valid_url(CRM)))
+
+
 def connected():
-    if not CRM or not KEY:
-        return False
-    try:
-        url = httpx.URL(CRM)
-        return bool(url.host and not url.userinfo and not url.query and not url.fragment and
-                    (url.scheme == "https" or (url.scheme == "http" and
-                     url.host in ("localhost", "127.0.0.1", "api", "bazaltix-crm-api"))))
-    except httpx.InvalidURL:
-        return False
+    return config().crm
 
 
 async def deliver(client):
-    if not connected():
+    cfg = config()
+    if not cfg.crm:
         return False
     with database() as db:
         row = db.execute("SELECT * FROM replies WHERE due<=? AND destination=? ORDER BY due LIMIT 1",
-                         (time.time(), CRM)).fetchone()
+                         (time.time(), cfg.url)).fetchone()
     if not row:
         return False
     order, due, status = None, None, 0
     attempt = row["attempts"] + 1
     try:
-        res = await client.post(CRM + "/api/v1/events", content=row["event"].encode(),
-                                headers={"Authorization": "Bearer " + KEY, "Content-Type": "application/json"})
+        res = await client.post(cfg.url + "/api/v1/events", content=row["event"].encode(),
+                                headers={"Authorization": "Bearer " + cfg.key, "Content-Type": "application/json"})
         status = res.status_code
         if status == 200:
             order = str(UUID(str(res.json()["orderId"])))
@@ -108,11 +124,11 @@ async def deliver(client):
     return True
 
 
-async def worker():
+async def worker(alerts=False):
     async with httpx.AsyncClient(timeout=8, trust_env=False) as client:
         while True:
             try:
-                if await deliver(client):
+                if await (channels.notify(database, client, config()) if alerts else deliver(client)):
                     continue
             except Exception:
                 logging.error("Delivery deferred. Check CRM and SQLite availability.")
@@ -122,22 +138,27 @@ async def worker():
 @asynccontextmanager
 async def lifespan(app):
     initialize()
-    task = asyncio.create_task(worker())
+    tasks = [asyncio.create_task(worker(flag)) for flag in (True, False)]
     yield
-    task.cancel()
-    with suppress(asyncio.CancelledError):
-        await task
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(req, error):
+    return JSONResponse({"detail": "Проверьте значения полей"}, status_code=422)
+
+
 @app.middleware("http")
 async def protect(req: Request, call_next):
     if req.method in {"POST", "PUT"}:
         size = req.headers.get("content-length", "")
-        if len(size)>9 or not size.isdecimal() or int(size) > 131072 or "transfer-encoding" in req.headers:
+        if len(size)>9 or not size.isdecimal() or int(size) > (3000000 if req.url.path.startswith("/api/public/") else 131072) or "transfer-encoding" in req.headers:
             return Response(status_code=413)
         if req.url.path == "/api/login" or req.url.path.startswith("/api/public/"):
             now = time.monotonic()
@@ -149,7 +170,7 @@ async def protect(req: Request, call_next):
             bucket = limits[key]
             while bucket and bucket[0] <= now - 60:
                 bucket.popleft()
-            if len(bucket) >= (10 if key[1] else 60):
+            if len(bucket) >= (10 if key[1] else config().limit):
                 return Response(status_code=429)
             bucket.append(now)
     if req.url.path.startswith("/api/public/") and req.method == "POST" and not req.headers.get("content-type","").lower().startswith("application/json"):
@@ -173,7 +194,7 @@ Label = Annotated[str, Field(min_length=1, max_length=100, pattern=r"^[^\x00-\x1
 class Item(Model):
     id: str = Field(pattern=r"^[a-z0-9_-]{1,40}$")
     label: Label
-    kind: Literal["text", "name", "phone", "email", "long", "select", "check"]
+    kind: Literal["text", "name", "phone", "email", "long", "select", "check", "file"]
     required: bool
     options: list[Label] = Field(default_factory=list, max_length=30)
     parent: str = ""
@@ -198,6 +219,8 @@ class Form(Model):
                              or f.equals not in seen[f.parent].options):
                 raise ValueError("Invalid condition")
             seen[f.id] = f
+        if sum(f.kind == "file" for f in self.fields) > 1:
+            raise ValueError("Only one attachment allowed")
         if self.crm:
             for kind in ("name", "phone"):
                 match = [f for f in self.fields if f.kind == kind]
@@ -234,6 +257,42 @@ def logout(token=Depends(admin)):
     sessions.pop(token, None)
 
 
+@app.get("/api/settings", dependencies=[Depends(admin)])
+def settings():
+    return channels.public(config())
+
+
+@app.post("/api/settings", dependencies=[Depends(admin)])
+def configure(body: channels.Settings):
+    cfg = channels.prepare(body, config())
+    channels.store(settings_file(), cfg)
+    return channels.public(cfg)
+
+
+@app.post("/api/settings/test/{channel}", dependencies=[Depends(admin)])
+async def test_channel(channel: Literal["telegram", "email"]):
+    cfg = config()
+    if not getattr(cfg, channel):
+        raise HTTPException(400)
+    try:
+        async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
+            await channels.send(client, cfg, channel, "Bazaltix Forms · Проверка уведомлений")
+    except Exception:
+        raise HTTPException(502, "Не удалось отправить. Проверьте настройки и доступ к сети.") from None
+    return {"ok": True}
+
+
+@app.get("/api/files/{eid}", dependencies=[Depends(admin)])
+def download(eid: UUID):
+    with database() as db:
+        row = db.execute("SELECT * FROM files WHERE eid=?", (str(eid),)).fetchone()
+    if not row:
+        raise HTTPException(404)
+    return Response(row["content"], media_type="application/octet-stream", headers={
+        "Content-Disposition": "attachment; filename*=UTF-8''" + quote(row["name"], safe=""),
+        "Content-Security-Policy": "sandbox"})
+
+
 @app.get("/")
 @app.get("/f/{form_id}")
 def index():
@@ -263,7 +322,7 @@ def forms():
     with database() as db:
         rows = db.execute("""SELECT *, (SELECT count(*) FROM replies WHERE form=forms.id) AS n
                              FROM forms ORDER BY rowid DESC""")
-        return {"version": VERSION, "connected": connected(), "forms": [
+        return {"version": VERSION, "workspace":config().workspace, "setup":not settings_file().exists() and not db.execute("SELECT 1 FROM forms LIMIT 1").fetchone(), "connected": connected(), "forms": [
             {"id": r["id"], "draft": json.loads(r["draft"]), "rev": r["rev"], "count": r["n"],
              "published": bool(r["live"]), "changed": bool(r["live"] and r["live"] != r["draft"])}
             for r in rows]}
@@ -279,7 +338,7 @@ def save(body: Form, action: Literal["draft", "publish", "close"], id: str = "",
         live = raw if action == "publish" else (old["live"] if old and action == "draft" else None)
         if action == "publish" and body.crm and not connected():
             raise HTTPException(400)
-        endpoint = old["endpoint"] if old and action == "draft" else (CRM if live and body.crm else None)
+        endpoint = old["endpoint"] if old and action == "draft" else (config().url if live and body.crm else None)
         if old:
             db.execute("UPDATE forms SET draft=?,live=?,endpoint=?,rev=rev+1 WHERE id=?", (raw, live, endpoint, id))
         else:
@@ -299,13 +358,36 @@ def published(db, id):
 def public(id: str):
     with database() as db:
         form, version, endpoint = published(db, id)
-        return {"form": form, "version": version}
+        nonce = secrets.token_hex(16)
+        expires = int(time.time()) + 7200
+        payload = f"{id}:{version}:{expires}:{nonce}".encode()
+        signature = hmac.digest(SIGNING, payload, "sha256").hex()
+        return {"form": form, "version": f"{expires}.{nonce}.{signature}"}
+
+
+class Upload(Model):
+    name: str = Field(min_length=1, max_length=120, pattern=r"^[^/\\\x00-\x1f]+$")
+    content: str = Field(max_length=3000000)
+
+    def decode(self):
+        try:
+            raw = base64.b64decode(self.content, validate=True)
+        except ValueError:
+            raise HTTPException(422, "Вложение")
+        magic = {"pdf": b"%PDF-", "jpg": b"\xff\xd8\xff", "jpeg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n"}
+        ext = self.name.lower().split(".")[-1]
+        if len(raw) > 2**21:
+            raise HTTPException(413)
+        if "." not in self.name or ext not in magic or not raw.startswith(magic[ext]):
+            raise HTTPException(422, "Вложение")
+        return raw
 
 
 class Submission(Model):
     answers: dict[str, str]
     version: str
     website: str = ""
+    upload: Upload | None = None
 
 
 def validate(form, answers):
@@ -336,9 +418,29 @@ def submit(id: str, body: Submission):
         raise HTTPException(400)
     with database(True) as db:
         form, version, endpoint = published(db, id)
-        if version != body.version:
+        parts = body.version.split(".")
+        if len(parts) != 3 or not re.fullmatch(r"[0-9]{10}", parts[0]):
             raise HTTPException(409)
+        expiry, nonce, signature = parts
+        expected = hmac.digest(SIGNING, f"{id}:{version}:{expiry}:{nonce}".encode(), "sha256").hex()
+        if int(expiry) <= time.time() or not secrets.compare_digest(expected.encode(), signature.encode()):
+            raise HTTPException(409)
+        db.execute("DELETE FROM receipts WHERE expires<=?", (int(time.time()),))
+        file = next((f for f in form.fields if f.kind == "file"), None)
+        if file and file.id in body.answers:
+            raise HTTPException(422, "Вложение")
+        if body.upload:
+            if not file:
+                raise HTTPException(422, "Вложение")
+            body.answers[file.id] = body.upload.name
         data, answers = validate(form, body.answers)
+        content = body.upload.decode() if body.upload else b""
+        fingerprint = hashlib.sha256(json.dumps(answers).encode() + content).hexdigest()
+        if not db.execute("INSERT OR IGNORE INTO receipts VALUES(?,?,?)", (signature, expiry, fingerprint)).rowcount:
+            prior = db.execute("SELECT fingerprint FROM receipts WHERE ticket=?", (signature,)).fetchone()
+            if fingerprint != prior[0]:
+                raise HTTPException(409)
+            return {"accepted": True}
         eid = str(uuid4())
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         event = None
@@ -349,6 +451,11 @@ def submit(id: str, body: Submission):
                       VALUES(?,?,?,?,?,?,?,?)""",
                    (id, eid, now, json.dumps(answers), event, endpoint,
                     "pending" if event else "local", time.time() if event else None))
+        if body.upload:
+            if db.execute("SELECT coalesce(sum(length(content)),0) FROM files").fetchone()[0] + len(content) > 512*1024**2:
+                raise HTTPException(507, "Лимит вложений исчерпан")
+            db.execute("INSERT INTO files VALUES(?,?,?)", (eid, body.upload.name, content))
+        channels.enqueue(db, config(), eid, form.title)
     return {"accepted": True}
 
 
@@ -356,6 +463,7 @@ def submit(id: str, body: Submission):
 def replies(id: str, q: str = Query("", max_length=100), export: Literal["csv", "xlsx", ""] = "",
             offset: int = Query(0, ge=0)):
     rows = []
+    cfg = config()
     with database() as db:
         for r in db.execute("SELECT * FROM replies WHERE form=? ORDER BY seq DESC", (id,)):
             answers = json.loads(r["answers"])
@@ -364,7 +472,11 @@ def replies(id: str, q: str = Query("", max_length=100), export: Literal["csv", 
             rows.append(dict(id=r["eid"], received=r["received"], answers=answers, state=r["state"],
                              attempts=r["attempts"], due=r["due"], order=r["order_id"],
                              blocked=bool(r["event"] and not r["order_id"] and
-                                          (not connected() or r["destination"] != CRM))))
+                                          (not cfg.crm or r["destination"] != cfg.url))))
+            if not export:
+                attachment = db.execute("SELECT name FROM files WHERE eid=?", (r["eid"],)).fetchone()
+                rows[-1]["file"] = attachment[0] if attachment else None
+                rows[-1]["alerts"] = dict(db.execute("SELECT channel,state FROM notifications WHERE eid=?", (r["eid"],)))
             if not export and len(rows) > offset + 50:
                 break
     if not export:
@@ -396,6 +508,6 @@ def retry(eid: UUID):
     with database(True) as db:
         if not connected() or not db.execute("""UPDATE replies SET due=?, attempts=0, state='pending'
             WHERE eid=? AND destination=? AND order_id IS NULL AND due IS NULL""",
-                                               (time.time(), str(eid), CRM)).rowcount:
+                                               (time.time(), str(eid), config().url)).rowcount:
             raise HTTPException(409)
     return {"queued": True}

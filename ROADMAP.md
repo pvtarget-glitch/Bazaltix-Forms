@@ -2,12 +2,12 @@
 
 [README](README.md) · [English](#english) · [Bazaltix](https://github.com/pvtarget-glitch/Bazaltix-Foundation/blob/main/CATALOG.md)
 
-0.1.0 — предварительная версия для локального тестирования. Проверка в Docker на машине пользователя ещё предстоит.
+0.2.0 — предварительная версия для локального тестирования. Проверка в Docker на машине пользователя ещё предстоит.
 
 - [x] **1.** Создать форму, добавить поля и сохранить черновик. Целевая установка — один контейнер с FastAPI, Vue 3 и SQLite.
 - [x] **2.** Добавить перетаскивание полей, проверку ответов и условные переходы.
 - [x] **3.** Публиковать форму по ссылке или на стороннем сайте. Сохранять ответы, фильтровать их и выгружать в CSV и XLSX.
-- [ ] **4.** Ограничить вложения, добавить защиту от спама, уведомления по почте и в Telegram.
+- [x] **4.** Ограничить вложения, добавить защиту от спама, уведомления по почте и в Telegram.
 - [x] **5.** Проверить мобильное заполнение и повторную доставку после сбоя получателя.
 
 ### Сценарий приёмки
@@ -18,12 +18,12 @@
 
 ## English
 
-0.1.0 is a local preview. Docker verification is pending.
+0.2.0 is a local preview. Docker verification is pending.
 
 - [x] **1.** Create a form, add fields and save a draft. Target a single container with FastAPI, Vue 3 and SQLite.
 - [x] **2.** Add drag-and-drop fields, input validation and conditional logic.
 - [x] **3.** Publish by link or embed on another site. Store, filter and export submissions as CSV and XLSX.
-- [ ] **4.** Limit attachments, add spam controls and support email and Telegram notifications.
+- [x] **4.** Limit attachments, add spam controls and support email and Telegram notifications.
 - [x] **5.** Test mobile submissions and delivery retries after a receiver outage.
 
 ### Acceptance scenario

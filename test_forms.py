@@ -117,3 +117,108 @@ class Forms(unittest.TestCase):
         self.assertEqual(sent[0], sent[1])
         self.assertNotIn(b"TV", sent[0])
         self.assertEqual(self.client.get(self.inbox, headers=self.admin).json()["items"][0]["order"], order)
+
+    def test_receipt_replay_and_bounds(self):
+        self.publish()
+        self.assertEqual(self.submit().status_code, 200)
+        self.assertEqual(self.submit().status_code, 200)
+        self.answers["n"] = "Somebody else"
+        self.assertEqual(self.submit().status_code, 409)
+        self.assertEqual(len(self.client.get(self.inbox, headers=self.admin).json()["items"]), 1)
+        self.version = self.version + "broken"
+        self.assertEqual(self.submit().status_code, 409)
+        self.version = self.client.get(self.url).json()["version"]
+        with patch("main.time.time", return_value=9999999999):
+            self.assertEqual(self.submit().status_code, 409)
+
+    def test_limits_and_honeypot(self):
+        self.publish()
+        self.client.post("/api/settings", headers=self.admin, json={"limit": 1}).raise_for_status()
+        self.assertEqual(self.client.post(self.url, json=dict(version=self.version, answers=self.answers,
+                                                              website="spam")).status_code, 400)
+        self.assertEqual(self.submit().status_code, 429)
+
+    def test_attachment(self):
+        import base64
+        self.body["fields"].append(dict(id="a", kind="file", label="File", required=True))
+        self.publish()
+        def attach(name, data):
+            return self.client.post(self.url, json={
+                "version": self.version, "answers": self.answers,
+                "upload": {"name": name, "content": base64.b64encode(data).decode()}})
+        self.assertEqual(self.submit().status_code, 422)
+        self.assertEqual(attach("photo.png", b"%PDF-1.6").status_code, 422)
+        self.assertEqual(attach("../a.pdf", b"%PDF-1.6").status_code, 422)
+        self.assertEqual(attach("a.pdf", b"%PDF-" + b"0"*2097152).status_code, 413)
+        self.assertEqual(attach("файл.pdf", b"%PDF-1.6").status_code, 200)
+        row = self.client.get(self.inbox, headers=self.admin).json()["items"][0]
+        self.assertEqual(row["file"], "файл.pdf")
+        url = "/api/files/" + row["id"]
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.assertEqual(self.client.get(url, headers=self.admin).content, b"%PDF-1.6")
+
+    def test_secrets_and_legacy_settings(self):
+        key = "bzk_" + "a"*64
+        main.CRM, main.KEY = "https://crm.example", key
+        path = "/api/settings"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.assertEqual(self.client.post(path, json={}).status_code, 401)
+        cfg = self.client.get(path, headers=self.admin)
+        self.assertTrue(cfg.json()["hasKey"])
+        self.assertNotIn(key, cfg.text)
+        def save(url):
+            return self.client.post(path, headers=self.admin, json={"crm":True,"url":url})
+        self.assertEqual(save(main.CRM).status_code, 200)
+        self.assertEqual(main.settings_file().stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(key, save("https://other.example").text)
+        self.assertEqual(save("https://other.example").status_code, 422)
+        self.client.post(path, headers=self.admin, json={}).raise_for_status()
+        self.assertFalse(main.connected())
+
+    def test_channels(self):
+        token = "1234:" + "A"*32
+        cfg = dict(telegram=True, chat="-123", bot=token, email=True, host="smtp.example.org",
+                   sender="sender@example.org", recipient="recipient@example.org",
+                   user="sender", password="testing-secret")
+        res = self.client.post("/api/settings", headers=self.admin, json=cfg)
+        self.assertEqual(res.status_code, 200)
+        self.assertNotIn(token, res.text)
+        self.assertNotIn(cfg["password"], res.text)
+        self.publish()
+        self.submit().raise_for_status()
+        calls = []
+        def telegram(req):
+            calls.append(req.content)
+            return httpx.Response(503) if len(calls) == 1 else httpx.Response(200, json={"ok":True})
+        async def run():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(telegram)) as client:
+                for _ in range(2):
+                    self.assertTrue(await main.channels.notify(main.database,client,main.config()))
+                with main.database(True) as db:
+                    db.execute("UPDATE notifications SET due=0 WHERE state='retry'")
+                self.assertTrue(await main.channels.notify(main.database,client,main.config()))
+        with patch("channels.smtplib.SMTP_SSL") as smtp:
+            asyncio.run(run())
+            sent = smtp.return_value.send_message.call_args.args[0]
+            self.assertNotIn("Anna", sent.get_content())
+            self.assertEqual(str(sent["To"]),cfg["recipient"])
+        self.assertEqual(calls[0], calls[1])
+        self.assertNotIn(b"Anna",calls[0])
+        alerts = self.client.get(self.inbox,headers=self.admin).json()["items"][0]["alerts"]
+        self.assertEqual(alerts,{"telegram":"sent","email":"sent"})
+
+    def test_upgrade(self):
+        with main.database(True) as db:
+            for table in ("notifications","receipts","files"):
+                db.execute("DROP TABLE " + table)
+            import json
+            raw = json.dumps(self.body)
+            db.execute("INSERT INTO forms(id,draft,live) VALUES('previous',?,?)", (raw,raw))
+            db.execute("""INSERT INTO replies(form,eid,received,answers,state)
+                          VALUES ('previous','legacy','2026-01-01','[]','local')""")
+        main.initialize()
+        main.initialize()
+        state = self.client.get("/api/forms",headers=self.admin).json()
+        self.assertFalse(state["setup"])
+        self.assertEqual(state["forms"][0]["count"],1)
+        self.assertEqual(self.client.get("/api/public/previous").status_code,200)

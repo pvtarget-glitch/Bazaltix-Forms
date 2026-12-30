@@ -4,3 +4,7 @@ data/
 __pycache__/
 static/vue.js
 *.pyc
+
+.forms-network
+*.sqlite
+settings.json
