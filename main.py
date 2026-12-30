@@ -1,4 +1,7 @@
 import asyncio
+import tempfile
+from starlette.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 import base64
 import hmac
 import channels
@@ -28,7 +31,7 @@ from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 SIGNING = secrets.token_bytes(32)
 ROOT = Path(__file__).parent
 DB = ROOT / "data/forms.db"
@@ -70,6 +73,11 @@ def initialize():
         CREATE TABLE IF NOT EXISTS forms (
           id TEXT PRIMARY KEY, draft TEXT NOT NULL, live TEXT, endpoint TEXT, rev INTEGER DEFAULT 1
         );
+        CREATE TABLE IF NOT EXISTS daily (
+          form TEXT NOT NULL, day TEXT NOT NULL, views INTEGER NOT NULL DEFAULT 0,
+          submissions INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(form,day)
+        );
+        CREATE TABLE IF NOT EXISTS archive(form TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS replies (
           seq INTEGER PRIMARY KEY, form TEXT NOT NULL, eid TEXT UNIQUE NOT NULL,
           received TEXT NOT NULL, answers TEXT NOT NULL, event TEXT, destination TEXT,
@@ -158,7 +166,12 @@ async def validation_error(req, error):
 async def protect(req: Request, call_next):
     if req.method in {"POST", "PUT"}:
         size = req.headers.get("content-length", "")
-        if len(size)>9 or not size.isdecimal() or int(size) > (3000000 if req.url.path.startswith("/api/public/") else 131072) or "transfer-encoding" in req.headers:
+        cap = 3000000 if req.url.path.startswith("/api/public/") else 131072
+        if req.url.path == "/api/forms":
+            cap = 1200000
+        if req.url.path == "/api/restore":
+            cap = 1024**3
+        if len(size)>10 or not size.isdecimal() or int(size) > cap or "transfer-encoding" in req.headers:
             return Response(status_code=413)
         if req.url.path == "/api/login" or req.url.path.startswith("/api/public/"):
             now = time.monotonic()
@@ -196,12 +209,33 @@ class Item(Model):
     label: Label
     kind: Literal["text", "name", "phone", "email", "long", "select", "check", "file"]
     required: bool
+    new_page: bool = False
     options: list[Label] = Field(default_factory=list, max_length=30)
     parent: str = ""
     equals: str = ""
 
 
+class Design(Model):
+    color: str = Field(default="#10b981", pattern="^#[0-9a-fA-F]{6}$")
+    background: str = Field(default="#f4f6fb", pattern="^#[0-9a-fA-F]{6}$")
+    logo: str = Field(default="", max_length=200000)
+    cover: str = Field(default="", max_length=700000)
+
+    @model_validator(mode="after")
+    def raster_only(self):
+        for image in (self.logo, self.cover):
+            if not image:
+                continue
+            prefix, _, data = image.partition(",")
+            signatures = {"data:image/jpeg;base64": b"\xff\xd8\xff",
+                          "data:image/png;base64": b"\x89PNG\r\n\x1a\n"}
+            if prefix not in signatures or not base64.b64decode(data, validate=True).startswith(signatures[prefix]):
+                raise ValueError("Invalid image")
+        return self
+
+
 class Form(Model):
+    design: Design = Field(default_factory=Design)
     title: Label
     description: str = Field(max_length=400)
     fields: list[Item] = Field(min_length=1, max_length=30)
@@ -320,10 +354,10 @@ def manifest():
 @app.get("/api/forms", dependencies=[Depends(admin)])
 def forms():
     with database() as db:
-        rows = db.execute("""SELECT *, (SELECT count(*) FROM replies WHERE form=forms.id) AS n
-                             FROM forms ORDER BY rowid DESC""")
+        rows = db.execute("""SELECT *, EXISTS(SELECT 1 FROM archive WHERE form=forms.id) AS archived, (SELECT count(*) FROM replies WHERE form=forms.id) AS n
+                             FROM forms ORDER BY archived, rowid DESC""")
         return {"version": VERSION, "workspace":config().workspace, "setup":not settings_file().exists() and not db.execute("SELECT 1 FROM forms LIMIT 1").fetchone(), "connected": connected(), "forms": [
-            {"id": r["id"], "draft": json.loads(r["draft"]), "rev": r["rev"], "count": r["n"],
+            {"id": r["id"], "archived": bool(r["archived"]), "draft": json.loads(r["draft"]), "rev": r["rev"], "count": r["n"],
              "published": bool(r["live"]), "changed": bool(r["live"] and r["live"] != r["draft"])}
             for r in rows]}
 
@@ -333,7 +367,7 @@ def save(body: Form, action: Literal["draft", "publish", "close"], id: str = "",
     raw = body.model_dump_json()
     with database(True) as db:
         old = db.execute("SELECT * FROM forms WHERE id=?", (id,)).fetchone()
-        if id and (not old or old["rev"] != rev):
+        if id and (not old or old["rev"] != rev or db.execute("SELECT 1 FROM archive WHERE form=?", (id,)).fetchone()):
             raise HTTPException(409)
         live = raw if action == "publish" else (old["live"] if old and action == "draft" else None)
         if action == "publish" and body.crm and not connected():
@@ -358,8 +392,11 @@ def published(db, id):
 def public(id: str):
     with database() as db:
         form, version, endpoint = published(db, id)
+        opened = int(time.time())
+        db.execute("""INSERT INTO daily(form,day,views) VALUES(?,date(?, 'unixepoch'),1)
+                      ON CONFLICT(form,day) DO UPDATE SET views=views+1""", (id, opened))
         nonce = secrets.token_hex(16)
-        expires = int(time.time()) + 7200
+        expires = opened + 7200
         payload = f"{id}:{version}:{expires}:{nonce}".encode()
         signature = hmac.digest(SIGNING, payload, "sha256").hex()
         return {"form": form, "version": f"{expires}.{nonce}.{signature}"}
@@ -455,6 +492,9 @@ def submit(id: str, body: Submission):
             if db.execute("SELECT coalesce(sum(length(content)),0) FROM files").fetchone()[0] + len(content) > 512*1024**2:
                 raise HTTPException(507, "Лимит вложений исчерпан")
             db.execute("INSERT INTO files VALUES(?,?,?)", (eid, body.upload.name, content))
+        # Credit the original opening, even for a response completed after midnight UTC.
+        db.execute("""UPDATE daily SET submissions=submissions+1
+                      WHERE form=? AND day=date(?, 'unixepoch')""", (id, int(expiry)-7200))
         channels.enqueue(db, config(), eid, form.title)
     return {"accepted": True}
 
@@ -511,3 +551,156 @@ def retry(eid: UUID):
                                                (time.time(), str(eid), config().url)).rowcount:
             raise HTTPException(409)
     return {"queued": True}
+
+
+@app.post("/api/forms/{id}/manage", dependencies=[Depends(admin)])
+def manage(id: str, action: Literal["duplicate", "archive", "unarchive"], rev: int):
+    with database(True) as db:
+        row = db.execute("SELECT * FROM forms WHERE id=? AND rev=?", (id, rev)).fetchone()
+        if not row:
+            raise HTTPException(409)
+        if action == "duplicate":
+            draft = Form.model_validate_json(row["draft"])
+            draft.title = draft.title[:96] + " (2)"
+            draft.crm = False
+            id = uuid4().hex
+            db.execute("INSERT INTO forms(id,draft) VALUES(?,?)", (id, draft.model_dump_json()))
+        else:
+            if action == "archive":
+                db.execute("INSERT OR IGNORE INTO archive VALUES(?)", (id,))
+            elif not db.execute("DELETE FROM archive WHERE form=?", (id,)).rowcount:
+                raise HTTPException(409)
+            db.execute("UPDATE forms SET live=NULL, endpoint=NULL, rev=rev+1 WHERE id=?", (id,))
+    return {"id": id}
+
+
+@app.get("/api/forms/{id}/stats", dependencies=[Depends(admin)])
+def stats(id: str, days: int = Query(30, ge=1, le=366)):
+    with database() as db:
+        rows = db.execute("""SELECT day,views,submissions FROM daily
+            WHERE form=? AND day>=date('now',?) ORDER BY day DESC""", (id, f"-{days-1} days"))
+        return [dict(row) for row in rows]
+
+
+@app.get("/api/storage", dependencies=[Depends(admin)])
+def storage(offset: int = Query(0, ge=0)):
+    with database() as db:
+        usage = db.execute("SELECT coalesce(sum(length(content)),0), count(*) FROM files").fetchone()
+        items = db.execute("""SELECT files.eid, name, length(content) AS size, received,
+            json_extract(forms.draft,'$.title') AS title FROM files
+            JOIN replies ON files.eid=replies.eid JOIN forms ON replies.form=forms.id
+            ORDER BY size DESC, files.eid LIMIT 30 OFFSET ?""", (offset,))
+        return {"used": usage[0], "count": usage[1], "quota": 512 * 1024**2, "items": list(map(dict, items))}
+
+
+@app.delete("/api/files/{eid}", dependencies=[Depends(admin)])
+def remove_file(eid: UUID):
+    with database(True) as db:
+        if not db.execute("DELETE FROM files WHERE eid=?", (str(eid),)).rowcount:
+            raise HTTPException(404)
+    return {"ok": True}
+
+
+def records(db):
+    yield ["Bazaltix Forms", 1]
+    for form in db.execute("SELECT id,draft,live FROM forms ORDER BY rowid"):
+        yield ["form", json.loads(form["draft"]), json.loads(form["live"]) if form["live"] else None]
+        for r in db.execute("""SELECT received,answers,name,content FROM replies
+                LEFT JOIN files USING(eid) WHERE form=? ORDER BY seq""", (form["id"],)):
+            file = None if not r["content"] else dict(name=r["name"], content=base64.b64encode(r["content"]).decode())
+            yield ["reply", r["received"], json.loads(r["answers"]), file]
+        for row in db.execute("SELECT day,views,submissions FROM daily WHERE form=?", (form["id"],)):
+            yield ["day", *row]
+
+
+def backup_lines():
+    checksum = hashlib.sha256()
+    with database() as db:
+        db.execute("BEGIN")
+        for record in records(db):
+            line = (json.dumps(record, ensure_ascii=False) + "\n").encode()
+            checksum.update(line)
+            yield line
+        yield (json.dumps(["end", checksum.hexdigest()]) + "\n").encode()
+
+
+@app.get("/api/backup", dependencies=[Depends(admin)])
+def backup():
+    return StreamingResponse(backup_lines(), media_type="application/octet-stream",
+                             headers={"Content-Disposition": "attachment; filename=forms.bzf"})
+
+
+def import_records(source):
+    checksum = hashlib.sha256()
+    forms_count = replies_count = 0
+    current = None
+    with database(True) as db:
+        used = db.execute("SELECT coalesce(sum(length(content)),0) FROM files").fetchone()[0]
+        while line := source.readline(5000000):
+            if not line.endswith(b"\n"):
+                raise ValueError()
+            record = json.loads(line)
+            if not isinstance(record, list) or not record:
+                raise ValueError()
+            if record[0] == "end":
+                if record != ["end", checksum.hexdigest()] or source.read(1) or not forms_count:
+                    raise ValueError()
+                return {"forms": forms_count, "replies": replies_count}
+            checksum.update(line)
+            if source.tell() == len(line):
+                if record != ["Bazaltix Forms", 1]:
+                    raise ValueError()
+            elif record[0] == "form":
+                _, draft, live = record
+                current = uuid4().hex
+                # Preserve a distinct published revision as a second offline draft.
+                for variant in [draft] + ([live] if live and live != draft else []):
+                    form = Form.model_validate(variant)
+                    form.crm = False
+                    saved = variant is draft
+                    form.title = form.title[:90] + (" (copy)" if saved else " (live)")
+                    db.execute("INSERT INTO forms(id,draft) VALUES(?,?)",
+                               (current if saved else uuid4().hex, form.model_dump_json()))
+                    forms_count += 1
+            elif current and record[0] == "reply":
+                _, stamp, answers, upload = record
+                datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                if not isinstance(answers, list) or len(answers) > 30:
+                    raise ValueError()
+                for item in answers:
+                    if not isinstance(item, list) or len(item) != 3 or not all(
+                        isinstance(x, str) and len(x) <= 3000 and not re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", x)
+                        for x in item):
+                        raise ValueError()
+                eid = str(uuid4())
+                db.execute("""INSERT INTO replies(form,eid,received,answers,state)
+                            VALUES(?,?,?,?,'local')""", (current, eid, stamp, json.dumps(answers)))
+                if upload:
+                    file = Upload.model_validate(upload)
+                    content = file.decode()
+                    used += len(content)
+                    if used > 512*1024**2:
+                        raise HTTPException(507, "Лимит вложений исчерпан")
+                    db.execute("INSERT INTO files VALUES(?,?,?)", (eid, file.name, content))
+                replies_count += 1
+            elif current and record[0] == "day":
+                _, day, views, count = record
+                datetime.strptime(day, "%Y-%m-%d")
+                if not (type(views) is type(count) is int and 0 <= count <= views):
+                    raise ValueError()
+                db.execute("INSERT INTO daily VALUES(?,?,?,?)", (current, day, views, count))
+            else:
+                raise ValueError()
+        raise ValueError()
+
+
+@app.post("/api/restore", dependencies=[Depends(admin)])
+async def restore(request: Request):
+    with tempfile.TemporaryFile() as temp:
+        async for part in request.stream():
+            await run_in_threadpool(temp.write, part)
+        temp.seek(0)
+        try:
+            return await run_in_threadpool(import_records, temp)
+        except (ValueError, AttributeError, OverflowError, TypeError, RecursionError, sqlite3.IntegrityError):
+            raise HTTPException(422, "Некорректная или неполная копия") from None

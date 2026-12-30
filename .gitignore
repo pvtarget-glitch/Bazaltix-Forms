@@ -8,3 +8,4 @@ static/vue.js
 .forms-network
 *.sqlite
 settings.json
+*.bzf

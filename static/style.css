@@ -75,3 +75,33 @@ footer{justify-content:center;margin-top:16px}
 .extras button{overflow-wrap:anywhere;max-width:100%}
 .templates{color:var(--bz-success)}
 @media(max-width:600px){.library{grid-template-columns:1fr}.library button{padding:14px;min-height:80px}.preferences{padding:0 12px}.preferences h1{font-size:21px}}
+.locale{display:flex;justify-content:flex-end;max-width:610px;margin:auto;padding:12px 12px 0}
+.locale button{padding:5px 12px}
+.design{margin-top:14px}
+summary{cursor:pointer;font-weight:650}
+input[type=color]{height:42px;padding:4px;cursor:pointer}
+.preview{background:var(--paper);border:1px solid var(--bz-line)}
+.preview .tag{background:var(--bz-panel);padding:7px;border-radius:6px}
+.paper{border-top:4px solid var(--bz-accent)}
+.paper .row{flex-wrap:nowrap}
+.paper .row button{flex:1}
+.paper .primary{color:var(--ink)}
+.paper img{display:block;max-width:100%;margin-bottom:16px}
+.paper img.cover{width:100%;aspect-ratio:3/1;object-fit:cover;border-radius:9px}
+.paper img.logo{max-width:45%;height:64px;object-fit:contain}
+progress{width:100%;height:9px;accent-color:var(--bz-accent);margin:10px 0}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:20px 0}
+.metrics>div{padding:16px;background:var(--bz-tint);border-radius:10px}
+.metrics strong{display:block;font-size:26px}
+.day{display:grid;align-items:center;grid-template-columns:95px 1fr 95px;margin:14px 0}
+.day span{text-align:right;font-size:13px}
+.track,.track div{height:12px;border-radius:6px;background:var(--bz-line)}
+.track div{background:var(--bz-accent)}
+.stored{border-top:1px solid var(--bz-line);padding:14px 0}
+.stored small{display:block}
+@media(max-width:600px){.metrics{grid-template-columns:1fr}.day{grid-template-columns:80px 1fr 60px}.design input{max-width:100%}nav{gap:9px}.paper input{max-width:100%}}
+[data-bz].preview{background:var(--paper);font-size:15px}
+.preview .paper{color:var(--bz-text)}
+.preview .line .tag{border:1px solid var(--bz-line)}
+.paper .row button:first-child:not(.primary){max-width:38%}
+.paper label small button{width:auto;padding:2px 6px}

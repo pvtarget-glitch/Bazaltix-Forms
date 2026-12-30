@@ -5,51 +5,58 @@
 <title>Bazaltix Forms</title>
 <link rel="icon" href="/logo.svg">
 <link rel="stylesheet" href="/static/bazaltix.css"><link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/vue.js"></script><script defer src="/static/app.js"></script>
+<script defer src="/static/vue.js"></script><script defer src="/static/locale.js"></script><script defer src="/static/app.js"></script>
 </head>
 <body>
 <div id="app" v-cloak>
-  <div v-if="message" role="alert" :class="['notice', {error}]">{{message}} <button @click="message=''" aria-label="Закрыть">×</button></div>
+  <div v-if="message" role="alert" :class="['notice', {error}]">{{message}} <button @click="message=''" :aria-label="t('Закрыть')">×</button></div>
+  <div v-if="!token" class="locale"><button @click="toggleLang">{{lang==='ru'?'EN':'RU'}}</button></div>
   <main v-if="publicId" class="public">
-    <article v-if="sent" class="bz-card"><b class="bz-success">✓ Ответ отправлен</b><h1>Спасибо!</h1><p>Ваши данные сохранены. Можно закрыть страницу.</p></article>
-    <form v-else-if="form" class="bz-card" @submit.prevent="submit">
-      <questions :form="form" :answers="answers"></questions>
+    <article v-if="sent" class="bz-card"><b class="bz-success">{{t('✓ Ответ отправлен')}}</b><h1>{{t('Спасибо!')}}</h1><p>{{t('Ваши данные сохранены. Можно закрыть страницу.')}}</p></article>
+    <form v-else-if="form" class="bz-card paper" :style="palette" @submit.prevent="advance">
+      <questions :form="form" :answers="answers" :groups="groups" :page="activePage"></questions>
+      <div class="row">
+        <button type="button" v-if="activePage" @click="go(-1)">{{t('← Назад')}}</button>
+        <button class="primary" :disabled="busy">{{lastPage?t('Отправить'):t('Дальше →')}}</button>
+      </div>
       <input v-model="website" class="trap" tabindex="-1" autocomplete="off" aria-hidden="true">
-      <button class="primary" :disabled="busy">Отправить</button>
+
     </form>
-    <p v-else>{{loading?'Загрузка…':'Форма недоступна'}}</p>
+    <p v-else>{{loading?t('Загрузка…'):t('Форма недоступна')}}</p>
     <footer><img src="/logo.svg" width="17"> Bazaltix Forms</footer>
   </main>
   <main v-else-if="!token" class="login">
     <form class="bz-card" @submit.prevent="login">
       <img src="/logo.svg" width="44"><h1>Bazaltix Forms</h1>
-      <p>Вход в панель управления</p>
-      <label>Пароль администратора<input v-model="password" type="password" autocomplete="current-password" required></label>
-      <button :disabled="busy" class="primary">Войти</button>
+      <p>{{t('Вход в панель управления')}}</p>
+      <label>{{t('Пароль администратора')}}<input v-model="password" type="password" autocomplete="current-password" required></label>
+      <button :disabled="busy" class="primary">{{t('Войти')}}</button>
     </form>
   </main>
   <template v-else>
     <header>
       <div class="brand"><img src="/logo.svg" width="32">Bazaltix Forms <small>v{{version}}</small></div>
-      <div class="row"><button v-if="tab!=='settings'" @click="settings()">Интеграции</button><button @click="theme" title="Переключить тему">{{light?'☾ Тёмная':'☀ Светлая'}}</button><button @click="logout">Выйти</button></div>
+      <div class="row"><button @click="toggleLang">{{lang==='ru'?'EN':'RU'}}</button>
+      <button v-if="!['settings','storage'].includes(tab)" @click="files(0)">{{t('Файлы и копии')}}</button>
+      <button v-if="tab!=='settings'" @click="settings()">{{t('Интеграции')}}</button><button @click="theme" :title="t('Переключить тему')">{{light?t('☾ Тёмная'):t('☀ Светлая')}}</button><button @click="logout">{{t('Выйти')}}</button></div>
     </header>
     <main v-if="tab==='settings' && config" class="preferences">
-      <div class="line"><h1>{{setup?'Настроим Bazaltix Forms':'Настройки и интеграции'}}</h1>
-        <button v-if="!setup" :disabled="busy" @click="tab=previous;config=null">← К форме</button>
-        <small v-else>Шаг {{step}} из 3</small>
+      <div class="line"><h1>{{setup?t('Настроим Bazaltix Forms'):t('Настройки и интеграции')}}</h1>
+        <button v-if="!setup" :disabled="busy" @click="tab=previous;config=null">{{t('← К форме')}}</button>
+        <small v-else>{{t('Шаг')}} {{step}} {{t('из 3')}}</small>
       </div>
       <div v-if="setup" class="steps"><span v-for="i in 3" :class="{done:step>=i}"></span></div>
       <form @submit.prevent="setup&&step<3?step++:configure()" autocomplete="off">
         <article class="bz-card" v-if="!setup||step===1">
-          <h2>Рабочее пространство</h2>
-          <label>Название<input v-model.trim="config.workspace" required maxlength="60" placeholder="Например, мастерская"></label>
-          <small>Показывается в панели и уведомлениях. Клиенты увидят только название формы.</small>
-          <label>Лимит отправок с одного IP за минуту<input type="number" min="1" max="60" v-model.number="config.limit" required></label>
-          <small>От 1 до 60 для всех форм вместе. За обратным прокси у посетителей может быть общий адрес.</small>
+          <h2>{{t('Рабочее пространство')}}</h2>
+          <label>{{t('Название')}}<input v-model.trim="config.workspace" required maxlength="60" :placeholder="t('Например, мастерская')"></label>
+          <small>{{t('Показывается в панели и уведомлениях. Клиенты увидят только название формы.')}}</small>
+          <label>{{t('Лимит отправок с одного IP за минуту')}}<input type="number" min="1" max="60" v-model.number="config.limit" required></label>
+          <small>{{t('От 1 до 60 для всех форм вместе. За обратным прокси у посетителей может быть общий адрес.')}}</small>
         </article>
         <article class="bz-card" v-if="setup&&step===2">
-          <h2>С чего начнём?</h2>
-          <p>Поля можно изменить после настройки.</p>
+          <h2>{{t('С чего начнём?')}}</h2>
+          <p>{{t('Поля можно изменить после настройки.')}}</p>
           <div class="library">
             <button type="button" v-for="[key,title,hint] in templates" @click="startWith=key" :class="{selected:startWith===key}">
               <strong>{{title}}</strong><small>{{hint}}</small>
@@ -57,154 +64,216 @@
           </div>
         </article>
         <template v-if="!setup||step===3">
-          <p>Все подключения необязательны. Telegram и почта получают название формы и номер нового ответа без содержимого и вложений.</p>
+          <p>{{t('Все подключения необязательны. Telegram и почта получают название формы и номер нового ответа без содержимого и вложений.')}}</p>
           <article class="bz-card">
             <label class="inline"><input type="checkbox" v-model="config.crm">Bazaltix CRM</label>
-            <small>Создание заказа включается отдельно в каждой форме. При смене адреса заново опубликуйте связанные формы.</small>
+            <small>{{t('Создание заказа включается отдельно в каждой форме. При смене адреса заново опубликуйте связанные формы.')}}</small>
             <template v-if="config.crm">
-              <label>Адрес CRM без /api<input type="url" v-model.trim="config.url" placeholder="https://crm.example.org" required></label>
-              <label>Ключ с правом orders:create<input type="password" v-model.trim="config.key" :required="!config.hasKey" :placeholder="config.hasKey?'Сохранён · оставьте пустым для сохранения':'bzk_…'" autocomplete="new-password"></label>
-              <small>Для общей сети Docker используйте http://api:3000. Статус доставки появится в ответах.</small>
+              <label>{{t('Адрес CRM без /api')}}<input type="url" v-model.trim="config.url" placeholder="https://crm.example.org" required></label>
+              <label>{{t('Ключ с правом orders:create')}}<input type="password" v-model.trim="config.key" :required="!config.hasKey" :placeholder="config.hasKey?t('Сохранён · оставьте пустым для сохранения'):'bzk_…'" autocomplete="new-password"></label>
+              <small>{{t('Для общей сети Docker используйте http://api:3000. Статус доставки появится в ответах.')}}</small>
             </template>
           </article>
           <article class="bz-card">
             <label class="inline"><input type="checkbox" v-model="config.telegram">Telegram</label>
-            <small>Создайте бота через BotFather и сначала напишите ему /start.</small>
+            <small>{{t('Создайте бота через BotFather и сначала напишите ему /start.')}}</small>
             <template v-if="config.telegram">
-              <label>Токен бота<input type="password" v-model.trim="config.bot" :required="!config.hasBot" :placeholder="config.hasBot?'Сохранён · введите для замены':''" autocomplete="new-password"></label>
-              <label>ID чата<input v-model.trim="config.chat" required></label>
-              <button type="button" v-if="config.hasBot&&!setup" @click="test('telegram')" :disabled="busy">Отправить тест по сохранённым настройкам</button>
+              <label>{{t('Токен бота')}}<input type="password" v-model.trim="config.bot" :required="!config.hasBot" :placeholder="config.hasBot?t('Сохранён · введите для замены'):''" autocomplete="new-password"></label>
+              <label>{{t('ID чата')}}<input v-model.trim="config.chat" required></label>
+              <button type="button" v-if="config.hasBot&&!setup" @click="test('telegram')" :disabled="busy">{{t('Отправить тест по сохранённым настройкам')}}</button>
             </template>
           </article>
           <article class="bz-card">
-            <label class="inline"><input type="checkbox" v-model="config.email">Электронная почта</label>
-            <small>Уведомления на один адрес через SMTP с шифрованием.</small>
+            <label class="inline"><input type="checkbox" v-model="config.email">{{t('Электронная почта')}}</label>
+            <small>{{t('Уведомления на один адрес через SMTP с шифрованием.')}}</small>
             <div v-if="config.email" class="library">
-              <label>SMTP-сервер<input v-model.trim="config.host" required placeholder="smtp.example.org"></label>
-              <label>Порт<select v-model.number="config.port"><option value="465">465 · TLS</option><option value="587">587 · STARTTLS</option></select></label>
-              <label>Логин<input v-model.trim="config.user" required></label>
-              <label>Пароль приложения<input v-model="config.password" :required="!config.hasPassword" type="password" autocomplete="new-password" :placeholder="config.hasPassword?'Сохранён · введите для замены':''"></label>
-              <label>Отправитель<input v-model.trim="config.sender" type="email" required></label>
-              <label>Получатель<input v-model.trim="config.recipient" type="email" required></label>
+              <label>{{t('SMTP-сервер')}}<input v-model.trim="config.host" required placeholder="smtp.example.org"></label>
+              <label>{{t('Порт')}}<select v-model.number="config.port"><option value="465">465 · TLS</option><option value="587">587 · STARTTLS</option></select></label>
+              <label>{{t('Логин')}}<input v-model.trim="config.user" required></label>
+              <label>{{t('Пароль приложения')}}<input v-model="config.password" :required="!config.hasPassword" type="password" autocomplete="new-password" :placeholder="config.hasPassword?t('Сохранён · введите для замены'):''"></label>
+              <label>{{t('Отправитель')}}<input v-model.trim="config.sender" type="email" required></label>
+              <label>{{t('Получатель')}}<input v-model.trim="config.recipient" type="email" required></label>
             </div>
-            <button type="button" v-if="config.email&&config.hasPassword&&!setup" @click="test('email')" :disabled="busy">Отправить тест по сохранённым настройкам</button>
+            <button type="button" v-if="config.email&&config.hasPassword&&!setup" @click="test('email')" :disabled="busy">{{t('Отправить тест по сохранённым настройкам')}}</button>
           </article>
-          <p>При сохранении отключённых подключений их секреты удаляются из настроек Forms.</p>
+          <p>{{t('При сохранении отключённых подключений их секреты удаляются из настроек Forms.')}}</p>
         </template>
         <div class="line">
-          <button type="button" v-if="setup&&step>1" @click="step--">Назад</button>
-          <button class="primary" :disabled="busy">{{setup?(step===3?'Открыть конструктор':'Продолжить'):'Сохранить настройки'}}</button>
+          <button type="button" v-if="setup&&step>1" @click="step--">{{t('Назад')}}</button>
+          <button class="primary" :disabled="busy">{{setup?(step===3?t('Открыть конструктор'):t('Продолжить')):t('Сохранить настройки')}}</button>
         </div>
       </form>
     </main>
+    <main v-else-if="tab==='storage'" class="preferences">
+      <div class="line"><h1>{{t('Файлы и копии')}}</h1><button @click="tab='edit'">{{t('← К форме')}}</button></div>
+      <article class="bz-card">
+        <h2>{{t('Резервная копия')}}</h2>
+        <p>{{t('Включает формы, ответы, файлы и статистику. Ключи и очереди исключены. Храните файл в защищённом месте.')}}</p>
+        <button class="primary" :disabled="busy||!forms.length" @click="backup">{{t('↓ Скачать копию')}}</button>
+        <label>{{t('Восстановить из файла .bzf')}}<input type="file" accept=".bzf" :disabled="busy" @change="restore"></label>
+        <small>{{t('Будут созданы отдельные черновики без отправки в CRM. Исходные данные не изменятся.')}}</small>
+      </article>
+      <article class="bz-card" v-if="storage">
+        <div class="line"><h2>{{t('Вложения ·')}} {{storage.count}}</h2><strong>{{size(storage.used)}} / {{size(storage.quota)}}</strong></div>
+        <progress :max="storage.quota" :value="storage.used"></progress>
+        <div class="line stored" v-for="file in storage.items" :key="file.eid">
+          <div><strong>{{file.name}}</strong><small>{{file.title}} · {{size(file.size)}} · {{date(file.received)}}</small></div>
+          <div class="row"><button @click="getFile({id:file.eid,file:file.name})">{{t('Скачать')}}</button>
+          <button class="danger" @click="removeFile(file)" :disabled="busy">{{t('Удалить')}}</button></div>
+        </div>
+        <div class="row"><button v-if="fileOffset" @click="files(fileOffset-30)">{{t('← Назад')}}</button>
+        <button v-if="fileOffset+30<storage.count" @click="files(fileOffset+30)">{{t('Дальше →')}}</button></div>
+      </article>
+    </main>
     <main v-else-if="tab==='templates'" class="preferences">
-      <div class="line"><h1>Шаблоны</h1><button @click="tab='edit'">← К форме</button></div>
-      <p>Выберите основу для новой формы. Сохранённые формы останутся без изменений.</p>
+      <div class="line"><h1>{{t('Шаблоны')}}</h1><button @click="tab='edit'">{{t('← К форме')}}</button></div>
+      <p>{{t('Выберите основу для новой формы. Сохранённые формы останутся без изменений.')}}</p>
       <div class="library">
         <button v-for="[key,title,hint] in templates" @click="apply(key)"><strong>{{title}}</strong><small>{{hint}}</small></button>
       </div>
     </main>
     <div v-else class="shell">
       <aside>
-        <div class="line"><strong>{{workspace}}</strong><small>{{forms.length}}</small></div>
-        <button class="primary" @click="choose(null)">＋ Новая форма</button>
-        <button class="templates" @click="tab='templates'">Шаблоны</button>
-        <button v-for="it in forms" :key="it.id" :class="['entry',{selected:it.id===id}]" @click="choose(it)">
+        <div class="line"><strong>{{workspace==='Мои формы'?t(workspace):workspace}}</strong><small>{{forms.length}}</small></div>
+        <button class="primary" @click="choose(null)">{{t('＋ Новая форма')}}</button>
+        <button class="templates" @click="tab='templates'">{{t('Шаблоны')}}</button>
+        <button v-if="forms.some(f=>f.archived)" @click="archived=!archived">{{archived?t('Все активные'):t('Архив')}} · {{forms.filter(f=>f.archived).length}}</button>
+        <button v-for="it in forms.filter(f=>f.archived===archived)" :key="it.id" :class="['entry',{selected:it.id===id}]" @click="choose(it)">
           <strong>{{it.draft.title}}</strong>
-          <small><i :class="{on:it.published}"></i>{{it.published?'Опубликована':'Черновик'}} · {{it.count}} отв.</small>
+          <small><i :class="{on:it.published}"></i>{{it.archived?t('В архиве'):it.published?t('Опубликована'):t('Черновик')}} · {{it.count}} {{t('отв.')}}</small>
         </button>
       </aside>
       <main v-if="form" class="work">
         <div class="line">
-          <div><small class="tag">{{current?.published?'В ЭФИРЕ':'ЧЕРНОВИК'}} {{dirty?' · Есть изменения':current?.changed?' · Есть черновик':''}}</small>
-          <h1>{{form.title||'Новая форма'}}</h1></div>
-          <div class="row" v-if="tab==='edit'">
-            <button :disabled="busy" @click="save('draft')">Сохранить</button>
-            <button class="primary" :disabled="busy" @click="save('publish')">{{current?.published?'Обновить публикацию':'Опубликовать'}}</button>
+          <div><small class="tag">{{current?.archived?t('В архиве'):current?.published?t('В ЭФИРЕ'):t('ЧЕРНОВИК')}} {{dirty?t(' · Есть изменения'):current?.changed?t(' · Есть черновик'):''}}</small>
+          <h1>{{form.title||t('Новая форма')}}</h1></div>
+          <div v-if="tab==='edit'" class="row">
+            <button v-if="id" @click="manage('duplicate')" :disabled="busy">{{t('Дублировать')}}</button>
+            <button v-if="id" @click="manage(current.archived?'unarchive':'archive')" :disabled="busy">{{current.archived?t('Из архива'):t('В архив')}}</button>
+            <template v-if="!current?.archived">
+            <button :disabled="busy" @click="save('draft')">{{t('Сохранить')}}</button>
+            <button class="primary" :disabled="busy" @click="save('publish')">{{current?.published?t('Обновить публикацию'):t('Опубликовать')}}</button>
+            </template>
           </div>
         </div>
         <nav>
-          <button :class="{active:tab==='edit'}" @click="tab='edit'">Конструктор</button>
-          <button :disabled="!id" :class="{active:tab==='inbox'}" @click="inbox(0)">Ответы · {{current?.count||0}}</button>
-          <button :disabled="!current?.published" :class="{active:tab==='share'}" @click="tab='share'">Поделиться</button>
+          <button :class="{active:tab==='edit'}" @click="tab='edit'">{{t('Конструктор')}}</button>
+          <button :disabled="!id" :class="{active:tab==='inbox'}" @click="inbox(0)">{{t('Ответы ·')}} {{current?.count||0}}</button>
+          <button :disabled="!current?.published" :class="{active:tab==='share'}" @click="tab='share'">{{t('Поделиться')}}</button>
+          <button :disabled="!id" :class="{active:tab==='stats'}" @click="analytics()">{{t('Аналитика')}}</button>
         </nav>
-        <section v-if="tab==='edit'" class="split">
+        <section v-if="tab==='stats'" class="bz-card">
+          <div class="line"><h2>{{t('Результаты формы')}}</h2>
+            <div class="row"><button v-for="n in [7,30,90]" :class="{selected:days===n}" @click="analytics(n)">{{n}} {{t('дн.')}}</button></div>
+          </div>
+          <div class="metrics">
+            <div><small>{{t('Открытия')}}</small><strong>{{totals.views}}</strong></div>
+            <div><small>{{t('Отправки')}}</small><strong>{{totals.count}}</strong></div>
+            <div><small>{{t('Конверсия')}}</small><strong>{{percent(totals.count,totals.views)}}</strong></div>
+          </div>
+          <p>{{t('Открытия по дням UTC. Повторные открытия учитываются. Ответ относится ко дню открытия формы.')}}</p>
+          <p v-if="!stats.length">{{t('За этот период данных нет.')}}</p>
+          <div v-for="r in stats" class="day">
+            <small>{{r.day}}</small><div class="track" :style="{width:100*r.views/totals.max+'%'}"><div :style="{width:100*r.submissions/r.views+'%'}"></div></div>
+            <span>{{r.submissions}} / {{r.views}}</span>
+          </div>
+        </section>
+
+        <p v-if="tab==='edit'&&current?.archived">{{t('Форма в архиве. Верните её в черновики для редактирования.')}}</p>
+        <section v-if="tab==='edit'&&!current?.archived" class="split">
           <div>
             <div class="bz-card">
-              <div class="line"><h2>Настройки</h2><button v-if="!id" @click="workshop">Шаблон мастерской</button></div>
-              <label>Название<input v-model="form.title" maxlength="100" placeholder="Например, заявка на ремонт"></label>
-              <label>Описание<textarea v-model="form.description" maxlength="400" rows="2" placeholder="Что нужно знать перед заполнением?"></textarea></label>
-              <label class="inline"><input type="checkbox" v-model="form.crm" :disabled="!connected&&!form.crm">Создавать заказы в CRM</label>
-              <small>{{connected?'В CRM уйдут только название формы, имя и телефон.':'Подключите CRM через раздел «Интеграции».'}}</small>
+              <div class="line"><h2>{{t('Настройки')}}</h2><button v-if="!id" @click="workshop">{{t('Шаблон мастерской')}}</button></div>
+              <label>{{t('Название')}}<input v-model="form.title" maxlength="100" :placeholder="t('Например, заявка на ремонт')"></label>
+              <label>{{t('Описание')}}<textarea v-model="form.description" maxlength="400" rows="2" :placeholder="t('Что нужно знать перед заполнением?')"></textarea></label>
+              <label class="inline"><input type="checkbox" v-model="form.crm" :disabled="!connected&&!form.crm">{{t('Создавать заказы в CRM')}}</label>
+              <small>{{connected?t('В CRM уйдут только название формы, имя и телефон.'):t('Подключите CRM через раздел «Интеграции».')}}</small>
             </div>
-            <div class="line heading"><h2>Поля · {{form.fields.length}}</h2><small>Перетащите для сортировки</small></div>
+            <details class="bz-card design">
+              <summary>{{t('Оформление')}}</summary>
+              <div class="library">
+                <label>{{t('Цвет кнопки')}}<input v-model="form.design.color" type="color"></label>
+                <label>{{t('Фон страницы')}}<input v-model="form.design.background" type="color"></label>
+              </div>
+              <div v-for="part in ['logo','cover']">
+                <label>{{part==='logo'?t('Логотип'):t('Обложка')}}<input type="file" accept="image/png,image/jpeg" @change="brandImage(part,$event)"></label>
+                <button v-if="form.design[part]" @click="form.design[part]=''">{{t('Убрать изображение')}}</button>
+              </div>
+              <small>{{t('PNG или JPEG до 5 МБ. Изображения уменьшаются в браузере.')}}</small>
+            </details>
+            <div class="line heading"><h2>{{t('Поля ·')}} {{form.fields.length}}</h2><small>{{t('Перетащите для сортировки')}}</small></div>
             <article v-for="(f,i) in form.fields" :key="f.id" class="bz-card field" @dragover.prevent @drop.prevent="move(drag,i)">
+              <small v-if="f.new_page&&i" class="tag">{{t('НОВАЯ СТРАНИЦА')}}</small>
               <div class="line">
                 <button class="handle" draggable="true" @dragstart="drag=i" @dragend="drag=-1" @click="opened=opened===f.id?'':f.id">⠿　{{i+1}}. {{f.label||types[f.kind]}}</button>
                 <div class="row compact">
-                  <button @click="move(i,i-1)" :disabled="i===0" aria-label="Вверх">↑</button>
-                  <button @click="move(i,i+1)" :disabled="i===form.fields.length-1" aria-label="Вниз">↓</button>
-                  <button @click="remove(i)" aria-label="Удалить поле">×</button>
+                  <button @click="move(i,i-1)" :disabled="i===0" :aria-label="t('Вверх')">↑</button>
+                  <button @click="move(i,i+1)" :disabled="i===form.fields.length-1" :aria-label="t('Вниз')">↓</button>
+                  <button @click="remove(i)" :aria-label="t('Удалить поле')">×</button>
                 </div>
               </div>
               <template v-if="opened===f.id">
-                <label>Подпись<input v-model="f.label" maxlength="100"></label>
-                <label>Тип поля<select v-model="f.kind"><option v-for="(label,k) in types" :value="k">{{label}}</option></select></label>
-                <label v-if="f.kind==='select'">Варианты через запятую<input :value="f.options.join(', ')" @change="f.options=$event.target.value.split(',').map(s=>s.trim()).filter(Boolean)"></label>
-                <label class="inline"><input type="checkbox" v-model="f.required">Обязательное</label>
-                <label v-if="parents(i).length||f.parent">Показывать
-                  <select v-model="f.parent" @change="f.equals=''"><option value="">Всегда</option><option v-for="p in parents(i)" :value="p.id">Если «{{p.label}}» равно</option></select>
+                <label>{{t('Подпись')}}<input v-model="f.label" maxlength="100"></label>
+                <label>{{t('Тип поля')}}<select v-model="f.kind"><option v-for="(label,k) in types" :value="k">{{label}}</option></select></label>
+                <label v-if="f.kind==='select'">{{t('Варианты через запятую')}}<input :value="f.options.join(', ')" @change="f.options=$event.target.value.split(',').map(s=>s.trim()).filter(Boolean)"></label>
+                <label v-if="i" class="inline"><input type="checkbox" v-model="f.new_page">{{t('Начать новую страницу')}}</label>
+                <label class="inline"><input type="checkbox" v-model="f.required">{{t('Обязательное')}}</label>
+                <label v-if="parents(i).length||f.parent">{{t('Показывать')}}
+                  <select v-model="f.parent" @change="f.equals=''"><option value="">{{t('Всегда')}}</option><option v-for="p in parents(i)" :value="p.id">{{t('Если «')}}{{p.label}}{{t('» равно')}}</option></select>
                 </label>
-                <select v-if="f.parent" aria-label="Значение условия" v-model="f.equals"><option value="">Выберите значение</option><option v-for="v in parents(i).find(p=>p.id===f.parent)?.options">{{v}}</option></select>
+                <select v-if="f.parent" :aria-label="t('Значение условия')" v-model="f.equals"><option value="">{{t('Выберите значение')}}</option><option v-for="v in parents(i).find(p=>p.id===f.parent)?.options">{{v}}</option></select>
               </template>
-              <small v-else>{{types[f.kind]}} {{f.required?' · Обязательное':''}} {{f.parent?' · По условию':''}}</small>
+              <small v-else>{{types[f.kind]}} {{f.required?t(' · Обязательное'):''}} {{f.parent?t(' · По условию'):''}}</small>
             </article>
             <div class="row"><button v-for="(label,k) in types" @click="add(k)" :disabled="form.fields.length>=30||(k==='file'&&form.fields.some(f=>f.kind==='file'))">＋ {{label}}</button></div>
           </div>
-          <div class="preview">
-            <div class="line"><span class="tag">ПРЕДПРОСМОТР</span><button @click="answers={}">Сбросить</button></div>
-            <div class="bz-card"><questions :form="form" :answers="answers"></questions><button disabled class="primary">Отправить</button></div>
+          <div class="preview" data-bz="forms" data-theme="light" :style="palette">
+            <div class="line"><span class="tag">{{t('ПРЕДПРОСМОТР')}}</span><button @click="answers={};page=0;resetKey++">{{t('Сбросить')}}</button></div>
+            <div class="bz-card paper" :key="resetKey"><questions :form="form" :answers="answers" :groups="groups" :page="activePage"></questions><div class="row"><button v-if="activePage" @click="go(-1)">{{t('← Назад')}}</button><button :disabled="lastPage" @click="go(1)" class="primary">{{lastPage?t('Отправить'):t('Дальше →')}}</button></div></div>
           </div>
         </section>
         <section v-if="tab==='share'" class="bz-card share">
-          <h2>Форма опубликована</h2>
-          <p>Доступна всем, у кого есть ссылка. Для внешнего сайта откройте панель по публичному HTTPS-адресу.</p>
-          <label>Ссылка<input readonly :value="link" @focus="$event.target.select()"></label>
-          <div class="row"><button class="primary" @click="copy(link)">Копировать ссылку</button><a :href="link" target="_blank" rel="noopener noreferrer">Открыть ↗</a></div>
-          <label>Код для сайта<textarea rows="4" readonly :value="embed" @focus="$event.target.select()"></textarea></label>
-          <div class="line"><button @click="copy(embed)">Копировать HTML</button><button class="danger" @click="save('close')" :disabled="busy">Снять с публикации</button></div>
+          <h2>{{t('Форма опубликована')}}</h2>
+          <p>{{t('Доступна всем, у кого есть ссылка. Для внешнего сайта откройте панель по публичному HTTPS-адресу.')}}</p>
+          <label>{{t('Ссылка')}}<input readonly :value="link" @focus="$event.target.select()"></label>
+          <div class="row"><button class="primary" @click="copy(link)">{{t('Копировать ссылку')}}</button><a :href="link" target="_blank" rel="noopener noreferrer">{{t('Открыть ↗')}}</a></div>
+          <label>{{t('Код для сайта')}}<textarea rows="4" readonly :value="embed" @focus="$event.target.select()"></textarea></label>
+          <div class="line"><button @click="copy(embed)">{{t('Копировать HTML')}}</button><button class="danger" @click="save('close')" :disabled="busy">{{t('Снять с публикации')}}</button></div>
         </section>
         <section v-if="tab==='inbox'">
-          <div class="line"><form class="row" @submit.prevent="inbox(0)"><input v-model="query" placeholder="Поиск по ответам"><button>Обновить</button></form>
+          <div class="line"><form class="row" @submit.prevent="inbox(0)"><input v-model="query" :placeholder="t('Поиск по ответам')"><button>{{t('Обновить')}}</button></form>
             <div class="row"><button @click="download('csv')">↓ CSV</button><button @click="download('xlsx')">↓ Excel</button></div></div>
-          <p v-if="!items.length">Ответов пока нет или они не подходят под фильтр.</p>
+          <p v-if="!items.length">{{t('Ответов пока нет или они не подходят под фильтр.')}}</p>
           <article class="bz-card reply" v-for="r in items" :key="r.id">
-            <div class="line"><strong>{{new Date(r.received).toLocaleString('ru')}}</strong>
+            <div class="line"><strong>{{date(r.received)}}</strong>
               <span :class="r.order?'bz-success':'bz-muted'">{{status(r)}}</span>
-              <button v-if="!r.blocked&&!r.due&&!r.order&&r.state!=='local'" @click="retry(r.id)">Повторить отправку</button>
+              <button v-if="!r.blocked&&!r.due&&!r.order&&r.state!=='local'" @click="retry(r.id)">{{t('Повторить отправку')}}</button>
             </div>
             <div class="row extras">
               <button v-if="r.file" @click="getFile(r)">↓ {{r.file}}</button>
-              <small v-for="(value,key) in r.alerts">{{key==='email'?'Почта':'Telegram'}} · {{alertStatus(value)}}</small>
+              <small v-for="(value,key) in r.alerts">{{key==='email'?t('Почта'):'Telegram'}} · {{alertStatus(value)}}</small>
             </div>
             <div class="answer" v-for="[key,name,value] in r.answers" :key="key"><small>{{name}}</small><span>{{value||'—'}}</span></div>
           </article>
-          <div class="row"><button v-if="offset" @click="inbox(offset-50)">← Назад</button><button v-if="more" @click="inbox(offset+50)">Дальше →</button></div>
+          <div class="row"><button v-if="offset" @click="inbox(offset-50)">{{t('← Назад')}}</button><button v-if="more" @click="inbox(offset+50)">{{t('Дальше →')}}</button></div>
         </section>
       </main>
     </div>
   </template>
 </div>
 <template id="questions">
-  <h2>{{form.title||'Новая форма'}}</h2><p v-if="form.description">{{form.description}}</p>
-  <label v-for="f in visible(form,answers)" :key="f.id" :class="{inline:f.kind==='check'}">
+  <img class="cover" v-if="form.design.cover" :src="form.design.cover" alt="">
+  <img class="logo" v-if="form.design.logo" :src="form.design.logo" alt="">
+  <h2>{{form.title||t('Новая форма')}}</h2><p v-if="form.description">{{form.description}}</p>
+  <div v-if="groups.length>1"><small>{{t('Страница')}} {{page+1}} / {{groups.length}}</small><progress :max="groups.length" :value="page+1"></progress></div>
+  <label v-for="f in groups[page]" :key="f.id" :class="{inline:f.kind==='check'}">
     <input v-if="f.kind==='check'" type="checkbox" v-model="answers[f.id]" true-value="yes" false-value="" :required="f.required">
     <span>{{f.label}}<b v-if="f.required"> *</b></span>
-    <select v-if="f.kind==='select'" v-model="answers[f.id]" :required="f.required"><option value="">Выберите вариант</option><option v-for="v in f.options">{{v}}</option></select>
+    <select v-if="f.kind==='select'" v-model="answers[f.id]" :required="f.required"><option value="">{{t('Выберите вариант')}}</option><option v-for="v in f.options">{{v}}</option></select>
     <textarea v-else-if="f.kind==='long'" rows="4" maxlength="3000" v-model="answers[f.id]" :required="f.required"></textarea>
     <template v-else-if="f.kind==='file'">
-      <input type="file" accept=".jpg,.jpeg,.png,.pdf" @change="answers[f.id]=$event.target.files[0]" :required="f.required">
-      <small>PDF, JPEG или PNG · до 2 МБ</small>
+      <input type="file" v-show="!answers[f.id]" :key="answers[f.id]?.name" accept=".jpg,.jpeg,.png,.pdf" @change="answers[f.id]=$event.target.files[0]" :required="f.required&&!answers[f.id]">
+      <small v-if="answers[f.id]">{{answers[f.id].name}} <button type="button" @click.prevent="answers[f.id]=null">×</button></small><small>{{t('PDF, JPEG или PNG · до 2 МБ')}}</small>
     </template>
     <input v-else-if="f.kind!=='check'" :type="f.kind==='phone'?'tel':f.kind==='email'?'email':'text'" :maxlength="f.kind==='name'?100:250" v-model="answers[f.id]" :placeholder="f.kind==='phone'?'+7 900 000 00 00':''" :required="f.required">
   </label>

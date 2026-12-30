@@ -222,3 +222,80 @@ class Forms(unittest.TestCase):
         self.assertFalse(state["setup"])
         self.assertEqual(state["forms"][0]["count"],1)
         self.assertEqual(self.client.get("/api/public/previous").status_code,200)
+
+    def test_stats_and_archive(self):
+        self.body["fields"][1]["new_page"] = True
+        self.body["design"] = {"color": "#5500aa"}
+        self.publish()
+        self.assertEqual(self.submit().status_code, 200)
+        self.assertEqual(self.submit().status_code, 200)
+        live = self.client.get(self.url).json()["form"]
+        self.assertTrue(live["fields"][1]["new_page"])
+        self.assertEqual(live["design"]["color"], "#5500aa")
+        path = "/api/forms/" + self.id
+        self.assertEqual(self.client.get(path+"/stats").status_code, 401)
+        days = self.client.get(path+"/stats", headers=self.admin).json()
+        self.assertEqual((days[0]["views"], days[0]["submissions"]), (2, 1))
+
+        def manage(action, rev):
+            return self.client.post(f"{path}/manage?action={action}&rev={rev}", headers=self.admin)
+        self.assertNotEqual(manage("duplicate", 1).json()["id"], self.id)
+        self.assertEqual(manage("archive", 1).status_code, 200)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertEqual(manage("unarchive", 1).status_code, 409)
+        self.assertEqual(manage("unarchive", 2).status_code, 200)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertEqual(len(self.client.get(self.inbox, headers=self.admin).json()["items"]), 1)
+
+    def test_backup_atomic_and_private(self):
+        self.body["crm"] = True
+        main.KEY, main.CRM = "private-key", "https://crm.example"
+        self.publish()
+        self.submit().raise_for_status()
+        for path in ("/api/storage", "/api/backup"):
+            self.assertEqual(self.client.get(path).status_code, 401)
+        data = self.client.get("/api/backup", headers=self.admin).content
+        self.assertNotIn(main.KEY.encode(), data)
+        self.assertNotIn(main.CRM.encode(), data)
+        self.assertEqual(self.client.post("/api/restore", content=data).status_code, 401)
+        def restore(content):
+            return self.client.post("/api/restore", headers=self.admin, content=content)
+        for broken in (data[:-20], data.replace(b"Anna", b"Emma"), b"not a backup"):
+            self.assertEqual(restore(broken).status_code, 422)
+        self.assertEqual(len(self.client.get("/api/forms", headers=self.admin).json()["forms"]), 1)
+        self.assertEqual(restore(data).json(), {"forms": 1, "replies": 1})
+        copy, original = self.client.get("/api/forms", headers=self.admin).json()["forms"]
+        self.assertFalse(copy["published"] or copy["draft"]["crm"])
+        self.assertTrue(original["published"])
+        with main.database() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM replies WHERE due IS NOT NULL").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM daily").fetchone()[0], 2)
+
+    def test_storage_and_backup_files(self):
+        self.body["fields"].append(dict(id="a", kind="file", label="File", required=True))
+        self.publish()
+        self.client.post(self.url, json=dict(version=self.version, answers=self.answers,
+            upload={"name":"example.pdf","content":"JVBERi0xLjY="})).raise_for_status()
+        def storage():
+            return self.client.get("/api/storage", headers=self.admin).json()
+        first = storage()
+        self.assertEqual(first["used"], 8)
+        path = "/api/files/"+first["items"][0]["eid"]
+        data = self.client.get("/api/backup", headers=self.admin).content
+        self.assertEqual(self.client.delete(path).status_code, 401)
+        self.assertEqual(self.client.delete(path, headers=self.admin).status_code, 200)
+        self.assertEqual(storage()["used"], 0)
+        self.assertEqual(len(self.client.get(self.inbox, headers=self.admin).json()["items"]), 1)
+        self.client.post("/api/restore", content=data, headers=self.admin).raise_for_status()
+        second = storage()
+        self.assertEqual(second["used"], 8)
+        restored = "/api/files/"+second["items"][0]["eid"]
+        self.assertNotEqual(path, restored)
+        self.assertEqual(self.client.get(restored, headers=self.admin).content, b"%PDF-1.6")
+
+    def test_invalid_design(self):
+        for design in ({"color":"url(./bad)"}, {"cover":"https://example.org"},
+                       {"logo":"data:image/svg+xml;base64,YQ=="}):
+            result = self.client.post("/api/forms?action=publish", headers=self.admin,
+                                      json={**self.body, "design":design})
+            self.assertEqual(result.status_code, 422)
