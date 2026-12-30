@@ -1,0 +1,7 @@
+services:
+  forms:
+    networks: [default, crm]
+networks:
+  crm:
+    external: true
+    name: "${CRM_NETWORK:-bazaltix-crm_default}"

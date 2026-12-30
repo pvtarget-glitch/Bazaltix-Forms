@@ -1,0 +1,19 @@
+services:
+  forms:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FORMS_PORT:-8090}:8090"
+    environment:
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Run ./setup.sh first}"
+      CRM_URL: "${CRM_URL:-}"
+      CRM_KEY: "${CRM_KEY:-}"
+    volumes:
+      - responses:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/api/health',timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+volumes:
+  responses:

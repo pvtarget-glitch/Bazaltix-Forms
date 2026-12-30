@@ -1,0 +1,8 @@
+**
+!requirements.txt
+!main.py
+!assets/
+!assets/logo.svg
+!static/
+!static/**
+static/vue.js
