@@ -6,6 +6,8 @@ services:
       - "127.0.0.1:${FORMS_PORT:-8090}:8090"
     environment:
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Run ./setup.sh first}"
+      ANALYTICS_URL: "${ANALYTICS_URL:-}"
+      ANALYTICS_KEY: "${ANALYTICS_KEY:-}"
       CRM_URL: "${CRM_URL:-}"
       CRM_KEY: "${CRM_KEY:-}"
     volumes:

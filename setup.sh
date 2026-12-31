@@ -18,9 +18,12 @@ fi
 if [ -s .forms-network ]; then
   CRM_NETWORK=$(cat .forms-network)
   export CRM_NETWORK
-  docker compose -f compose.yaml -f compose.crm.yaml up -d --build
-elif grep -q "^CRM_NETWORK=." .env; then
-  docker compose -f compose.yaml -f compose.crm.yaml up -d --build
-else
-  docker compose up -d --build
 fi
+set -- -f compose.yaml
+if [ -n "${CRM_NETWORK:-}" ] || grep -q '^CRM_NETWORK=.' .env; then
+  set -- "$@" -f compose.crm.yaml
+fi
+if grep -q '^ANALYTICS_NETWORK=.' .env; then
+  set -- "$@" -f compose.analytics.yaml
+fi
+docker compose "$@" up -d --build

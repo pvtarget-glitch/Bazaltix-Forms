@@ -2,7 +2,7 @@
 
 # Bazaltix Forms
 
-**0.3.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE)
+**0.4.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE)
 
 Конструктор форм для небольших команд. Опубликуйте анкету по ссылке или вставьте на сайт через iframe. Ответы остаются на вашем сервере в SQLite. При желании подключите [Bazaltix CRM](https://github.com/pvtarget-glitch/Bazaltix-CRM) для создания заказов.
 
@@ -21,13 +21,17 @@ cd Bazaltix-Forms
 
 Если каталог уже клонирован, выполните в нём `git pull --ff-only && ./setup.sh`. При первом запуске скрипт создаёт файл .env с правами 600 и выводит пароль. Повторный запуск сохраняет настройки. Для смены пароля измените ADMIN_PASSWORD в .env (минимум 16 символов) и снова выполните `./setup.sh`.
 
-Откройте [127.0.0.1:8090](http://127.0.0.1:8090), введите пароль. В шапке появится v0.3.0. Для проверки сервиса выполните `curl -fsS http://127.0.0.1:8090/api/health`. Если порт занят, добавьте `FORMS_PORT=8091` в .env и перезапустите скрипт.
+Откройте [127.0.0.1:8090](http://127.0.0.1:8090), введите пароль. В шапке появится v0.4.0. Для проверки сервиса выполните `curl -fsS http://127.0.0.1:8090/api/health`. Если порт занят, добавьте `FORMS_PORT=8091` в .env и перезапустите скрипт.
+
+## Конверсии в Bazaltix Analytics
+
+[Инструкция для Analytics, CMS, Forms и CRM](https://github.com/pvtarget-glitch/Bazaltix-Analytics/blob/main/INTEGRATIONS.md). Для встроенных форм доступны события отправки, создания и выполнения заказа. Подключение выключено по умолчанию. Настройки ANALYTICS_URL, ANALYTICS_KEY и необязательная ANALYTICS_NETWORK задаются на сервере Forms. Для отслеживания выполнения дополнительно нужен доступ CRM orders:status. Ответы и контакты в Analytics не передаются.
 
 ## Настройка и обновление
 
 После первого входа задайте название рабочего пространства, выберите лимит отправок и один из пяти шаблонов или свою форму. Подключения можно пропустить. Если в базе уже есть формы, после обновления сразу откроется редактор. Для настройки нажмите **Интеграции** в шапке.
 
-Перед переходом с 0.1.0 или 0.2.0 [сохраните базу](#эксплуатация). Выполните `git pull --ff-only && ./setup.sh`. Новые таблицы создаются при запуске. Уже открытые вкладки с публичной формой нужно обновить. Старые ссылки сохраняются.
+Перед обновлением [сохраните базу](#эксплуатация). Выполните `git pull --ff-only && ./setup.sh`. Новые таблицы создаются при запуске. Уже открытые вкладки с публичной формой нужно обновить. Старые ссылки сохраняются.
 
 ## Первая форма за пять шагов
 
@@ -49,7 +53,7 @@ cd Bazaltix-Forms
 
 - **Дублировать** создаёт черновик последней сохранённой версии без ответов и связи с CRM. Сначала сохраните свои правки.
 - **В архив** закрывает публичную ссылку. В архиве остаются ответы и статистика. После возврата из архива вручную опубликуйте черновик для возобновления приёма по прежней ссылке.
-- **Аналитика** показывает открытия, отправки и конверсию за 7, 30 или 90 дней. Открытие — успешная загрузка содержимого через GET /api/public/{id}, включая обновления, встраивания и роботов. Переходы по шагам и предпросмотр не учитываются. Аналитика не хранит IP, cookie или идентификаторы посетителей.
+- **Аналитика** показывает открытия, отправки и конверсию за 7, 30 или 90 дней. Открытие — успешная загрузка содержимого через GET /api/public/{id}, включая обновления, встраивания и роботов. Переходы по шагам и предпросмотр не учитываются. Встроенная дневная статистика не хранит IP, cookie или идентификаторы посетителей.
 - Конверсия равна отношению успешных отправок к открытиям. Ответ учитывается один раз в день исходного открытия по UTC, даже если его отправили после полуночи. Дни без открытий не показаны. Отсчёт начинается с установки 0.3.0. Исторические ответы до обновления остаются во вкладке **Ответы**.
 
 ## Файлы и копии
@@ -136,7 +140,7 @@ uvicorn main:app --host 127.0.0.1 --port 8090 --no-access-log
 
 ## English
 
-**0.3.0 preview** · Self-hosted form builder with Russian and English interfaces, conditional fields, link and iframe publishing, local SQLite storage, CSV and XLSX exports. Run `./setup.sh` with Docker Compose v2 and OpenSSL, then open http://127.0.0.1:8090 and use the generated password. Keep .env private. This single-admin preview defaults to loopback. Use a protected HTTPS deployment for external access.
+**0.4.0 preview** · Self-hosted form builder with Russian and English interfaces, conditional fields, link and iframe publishing, local SQLite storage, CSV and XLSX exports. Run `./setup.sh` with Docker Compose v2 and OpenSSL, then open http://127.0.0.1:8090 and use the generated password. Keep .env private. This single-admin preview defaults to loopback. Use a protected HTTPS deployment for external access.
 
 Customize colors, logo and cover in Appearance. Use page breaks for multi-step surveys. Archive forms without losing responses and compare opens and conversions in Analytics. Files & backups lets you download a .bzf data backup and import copies as unpublished drafts. Keep these unencrypted files private. Credentials, queues and original links are excluded.
 

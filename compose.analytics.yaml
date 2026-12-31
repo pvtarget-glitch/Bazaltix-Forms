@@ -1,0 +1,7 @@
+services:
+  forms:
+    networks: [default, analytics]
+networks:
+  analytics:
+    external: true
+    name: "${ANALYTICS_NETWORK:-bazaltix-analytics_default}"

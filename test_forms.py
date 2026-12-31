@@ -299,3 +299,33 @@ class Forms(unittest.TestCase):
             result = self.client.post("/api/forms?action=publish", headers=self.admin,
                                       json={**self.body, "design":design})
             self.assertEqual(result.status_code, 422)
+
+    def test_visit_is_optional(self):
+        self.publish()
+        self.client.post(self.url,json=dict(version=self.version,answers=self.answers,visit="a"*48)).raise_for_status()
+        with main.database() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM conversions").fetchone()[0],0)
+
+    def test_outcome_retry_without_answers(self):
+        import json
+        with patch.multiple(main.outcomes,URL="https://analytics.example.org",KEY="a"*64):
+            self.publish()
+            for _ in range(2):
+                self.client.post(self.url,json=dict(version=self.version,answers=self.answers,visit="b"*48)).raise_for_status()
+            sent=[]
+            async def transport(request):
+                sent.append(json.loads(request.content))
+                return httpx.Response(503 if len(sent)==1 else 200,json={"ok":True})
+            async def run():
+                async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+                    for _ in range(2):
+                        with main.database(True) as db:
+                            db.execute("UPDATE conversions SET due=0")
+                        await main.outcomes.deliver(client,main.database,main.config())
+            asyncio.run(run())
+            self.assertEqual(len(sent),2)
+            self.assertEqual(sent[0],sent[1])
+            self.assertEqual(set(sent[0]),{"ticket","ref","step"})
+            self.assertNotIn("Anna",str(sent))
+            with main.database() as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM conversions").fetchone()[0],0)

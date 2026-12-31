@@ -38,9 +38,22 @@ function fileData(file){
     reader.readAsDataURL(file)
   })
 }
+function visitTicket(){
+  if(window.parent===window||navigator.doNotTrack==='1'||navigator.globalPrivacyControl)return ''
+  return new Promise(resolve=>{
+    const {port1,port2}=new MessageChannel()
+    function finish(value){port1.close();resolve(value)}
+    const timeout=setTimeout(()=>finish(''),350)
+    port1.onmessage=e=>{
+      clearTimeout(timeout)
+      finish(typeof e.data==='string'&&/^[a-f0-9]{48}$/.test(e.data)?e.data:'')
+    }
+    window.parent.postMessage('bz.forms.visit','*',[port2])
+  }).catch(()=>'')
+}
 const publicId=location.pathname.startsWith('/f/')?location.pathname.split('/')[2]:''
 const app=Vue.createApp({
-  data:()=>({page:0,resetKey:0,stats:[],days:30,storage:null,fileOffset:0,archived:false,config:null,step:0,startWith:"repair",workspace:"",setup:false, publicId, token:publicId?'':sessionStorage.getItem('bz.forms')||'',password:'',
+  data:()=>({measure:false,page:0,resetKey:0,stats:[],days:30,storage:null,fileOffset:0,archived:false,config:null,step:0,startWith:"repair",workspace:"",setup:false, publicId, token:publicId?'':sessionStorage.getItem('bz.forms')||'',password:'',
     forms:[],form:null,id:'',opened:'',drag:-1,original:'',connected:false,version:'',tab:'edit',
     sent:false,busy:false,loading:true,light:false,message:'',error:false,website:'',answers:{},
     items:[],more:false,query:'',offset:0}),
@@ -69,7 +82,7 @@ const app=Vue.createApp({
     current(){return this.forms.find(f=>f.id===this.id)},
     dirty(){return !!this.form&&JSON.stringify(this.form)!==this.original},
     link(){return location.origin+'/f/'+this.id},
-    embed(){return '<iframe src="'+this.link+'" title="Bazaltix Forms" width="100%" height="740" style="border:0" loading="lazy"></iframe>'}
+    embed(){return '<iframe data-bz-forms src="'+this.link+'" title="Bazaltix Forms" width="100%" height="740" style="border:0" loading="lazy"></iframe>'}
   },
   async mounted(){
     this.theme(publicId?true:localStorage.getItem('bz.theme')==='light')
@@ -322,7 +335,8 @@ const app=Vue.createApp({
         if(input && input.size>2097152)return this.notify('Выберите файл до 2 МБ.',true)
         const upload=input?await fileData(input):null
         const answers=Object.fromEntries(fields.filter(f=>f.kind!=='file').map(f=>[f.id,this.answers[f.id]||'']))
-        await this.api('/api/public/'+publicId,{version:this.version,answers,upload,website:this.website})
+        const visit=this.measure?await visitTicket():''
+        await this.api('/api/public/'+publicId,{version:this.version,answers,upload,website:this.website,...(visit?{visit}:{})})
         this.sent=true
       }finally{this.busy=false}
     },

@@ -7,3 +7,4 @@
 !static/**
 static/vue.js
 !channels.py
+!outcomes.py

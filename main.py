@@ -5,6 +5,7 @@ from fastapi.responses import StreamingResponse
 import base64
 import hmac
 import channels
+import outcomes
 from urllib.parse import quote
 import csv
 import hashlib
@@ -31,7 +32,7 @@ from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 SIGNING = secrets.token_bytes(32)
 ROOT = Path(__file__).parent
 DB = ROOT / "data/forms.db"
@@ -62,6 +63,9 @@ def initialize():
     with database() as db:
         db.executescript("""
         PRAGMA journal_mode=WAL;
+        CREATE TABLE IF NOT EXISTS conversions(
+          eid TEXT PRIMARY KEY,ticket TEXT,ref TEXT,target TEXT,step INTEGER,due REAL,expires REAL);
+        CREATE INDEX IF NOT EXISTS conversion_due ON conversions(target,due);
         CREATE TABLE IF NOT EXISTS receipts(ticket TEXT PRIMARY KEY, expires INTEGER NOT NULL, fingerprint TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS expiry ON receipts(expires);
         CREATE TABLE IF NOT EXISTS files(eid TEXT PRIMARY KEY, name TEXT NOT NULL, content BLOB NOT NULL);
@@ -129,6 +133,8 @@ async def deliver(client):
     with database(True) as db:
         db.execute("""UPDATE replies SET state=?,attempts=?,due=?,order_id=? WHERE seq=?""",
                    ("sent" if order else str(status or "network"), attempt, due, order, row["seq"]))
+        if order:
+            db.execute("UPDATE conversions SET due=? WHERE eid=?",(time.time(),row["eid"]))
     return True
 
 
@@ -147,6 +153,10 @@ async def worker(alerts=False):
 async def lifespan(app):
     initialize()
     tasks = [asyncio.create_task(worker(flag)) for flag in (True, False)]
+    with database(True) as db:
+        db.execute("DELETE FROM conversions WHERE target<>? OR expires<=?",(outcomes.destination(),time.time()))
+    if outcomes.enabled():
+        tasks.append(asyncio.create_task(outcomes.run(database,config)))
     yield
     for task in tasks:
         task.cancel()
@@ -348,7 +358,7 @@ def health():
 @app.get("/.well-known/bazaltix.json")
 def manifest():
     return {"spec": "1.0", "id": "forms", "name": "Bazaltix Forms", "version": VERSION,
-            "api": ["forms.submit.v1"], "publishes": ["crm.order.create.v1"], "accepts": []}
+            "api": ["forms.submit.v1"], "publishes": ["crm.order.create.v1","forms.outcome.v1"], "accepts": []}
 
 
 @app.get("/api/forms", dependencies=[Depends(admin)])
@@ -399,7 +409,7 @@ def public(id: str):
         expires = opened + 7200
         payload = f"{id}:{version}:{expires}:{nonce}".encode()
         signature = hmac.digest(SIGNING, payload, "sha256").hex()
-        return {"form": form, "version": f"{expires}.{nonce}.{signature}"}
+        return {"form": form, "version": f"{expires}.{nonce}.{signature}", "measure": outcomes.enabled()}
 
 
 class Upload(Model):
@@ -421,6 +431,7 @@ class Upload(Model):
 
 
 class Submission(Model):
+    visit: str = ""
     answers: dict[str, str]
     version: str
     website: str = ""
@@ -496,6 +507,7 @@ def submit(id: str, body: Submission):
         db.execute("""UPDATE daily SET submissions=submissions+1
                       WHERE form=? AND day=date(?, 'unixepoch')""", (id, int(expiry)-7200))
         channels.enqueue(db, config(), eid, form.title)
+        outcomes.enqueue(db,eid,body.visit)
     return {"accepted": True}
 
 
