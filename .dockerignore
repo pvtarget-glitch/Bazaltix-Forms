@@ -8,3 +8,4 @@
 static/vue.js
 !channels.py
 !outcomes.py
+!hub_login.py

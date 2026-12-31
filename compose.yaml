@@ -5,6 +5,8 @@ services:
     ports:
       - "127.0.0.1:${FORMS_PORT:-8090}:8090"
     environment:
+      BAZALTIX_HUB_KEY: "${BAZALTIX_HUB_KEY:-}"
+      BAZALTIX_HUB_ORIGIN: "${BAZALTIX_HUB_ORIGIN:-}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Run ./setup.sh first}"
       ANALYTICS_URL: "${ANALYTICS_URL:-}"
       ANALYTICS_KEY: "${ANALYTICS_KEY:-}"

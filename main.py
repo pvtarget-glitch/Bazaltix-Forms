@@ -1,3 +1,4 @@
+import hub_login
 import asyncio
 import tempfile
 from starlette.concurrency import run_in_threadpool
@@ -32,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 SIGNING = secrets.token_bytes(32)
 ROOT = Path(__file__).parent
 DB = ROOT / "data/forms.db"
@@ -281,11 +282,7 @@ class Login(BaseModel):
 def login(body: Login):
     if not secrets.compare_digest(body.password.encode(), PASSWORD.encode()):
         raise HTTPException(401)
-    for token, expiry in list(sessions.items()):
-        if expiry <= time.time():
-            sessions.pop(token, None)
-    token = secrets.token_urlsafe(32)
-    sessions[token] = time.time() + 43200
+    token = hub_session("admin",43200)
     return {"token": token}
 
 
@@ -716,3 +713,17 @@ async def restore(request: Request):
             return await run_in_threadpool(import_records, temp)
         except (ValueError, AttributeError, OverflowError, TypeError, RecursionError, sqlite3.IntegrityError):
             raise HTTPException(422, "Некорректная или неполная копия") from None
+
+
+def hub_session(account,ttl):
+    if account!="admin":
+        return None
+    for token, expiry in list(sessions.items()):
+        if expiry <= time.time():
+            sessions.pop(token, None)
+    token = secrets.token_urlsafe(32)
+    sessions[token] = time.time() + ttl
+    return token
+
+
+hub_login.install(app,"forms","bz.forms",lambda:DB,hub_session)

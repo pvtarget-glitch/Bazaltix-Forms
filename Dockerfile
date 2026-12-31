@@ -10,6 +10,6 @@ COPY assets/logo.svg assets/
 COPY static static
 COPY --from=ui /ui/node_modules/vue/dist/vue.global.prod.js static/vue.js
 COPY --from=ui /ui/node_modules/vue/LICENSE static/VUE-LICENSE
-COPY main.py channels.py outcomes.py .
+COPY main.py hub_login.py channels.py outcomes.py .
 USER 10001
 CMD ["uvicorn","main:app","--host","0.0.0.0","--port","8090","--no-proxy-headers","--no-access-log"]
