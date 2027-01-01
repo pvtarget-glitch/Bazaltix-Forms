@@ -2,11 +2,17 @@
 
 # Bazaltix Forms
 
-**0.6.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE)
+**0.7.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE)
 
 Конструктор форм для небольших команд. Опубликуйте анкету по ссылке или вставьте на сайт через iframe. Ответы остаются на вашем сервере в SQLite. При желании подключите [Bazaltix CRM](https://github.com/pvtarget-glitch/Bazaltix-CRM) для создания заказов.
 
 ![Оформление и предпросмотр](assets/appearance.png)
+
+## Новые ответы для Flow
+
+Подключите Flow → Forms в Hub 0.14.0. В редакторе отметьте **Передавать новые ответы в Flow** и опубликуйте анкету. Сохраните сценарий в Flow 0.4.0 до отправки тестовой заявки. Для создания заказов через Flow отключите прямую передачу в CRM.
+
+Ключ FORMS_FLOW_KEY открывает чтение разрешённых опубликованных форм и ответов, принятых при включённой передаче. Поля файлов исключены. Для отключения снимите отметку и опубликуйте заново. Дубликаты и импортированные анкеты требуют нового разрешения. Без Hub задайте одинаковый ключ из `openssl rand -hex 32` в .env обоих продуктов и укажите FORMS_URL в Flow.
 
 ## Запуск в Linux
 
@@ -21,7 +27,7 @@ cd Bazaltix-Forms
 
 Если каталог уже клонирован, выполните в нём `git pull --ff-only && ./setup.sh`. При первом запуске скрипт создаёт файл .env с правами 600 и выводит пароль. Повторный запуск сохраняет настройки. Для смены пароля измените ADMIN_PASSWORD в .env (минимум 16 символов) и снова выполните `./setup.sh`.
 
-Откройте [127.0.0.1:8090](http://127.0.0.1:8090), введите пароль. В шапке появится v0.6.0. Для проверки сервиса выполните `curl -fsS http://127.0.0.1:8090/api/health`. Если порт занят, добавьте `FORMS_PORT=8091` в .env и перезапустите скрипт.
+Откройте [127.0.0.1:8090](http://127.0.0.1:8090), введите пароль. В шапке появится v0.7.0. Для проверки сервиса выполните `curl -fsS http://127.0.0.1:8090/api/health`. Если порт занят, добавьте `FORMS_PORT=8091` в .env и перезапустите скрипт.
 
 ## Конверсии в Bazaltix Analytics
 
@@ -140,7 +146,9 @@ uvicorn main:app --host 127.0.0.1 --port 8090 --no-access-log
 
 ## English
 
-**0.6.0 preview** · Self-hosted form builder with Russian and English interfaces, conditional fields, link and iframe publishing, local SQLite storage, CSV and XLSX exports. Run `./setup.sh` with Docker Compose v2 and OpenSSL, then open http://127.0.0.1:8090 and use the generated password. Keep .env private. This single-admin preview defaults to loopback. Use a protected HTTPS deployment for external access.
+Opt in per form and publish before creating a workflow. File fields are excluded.
+
+**0.7.0 preview** · Self-hosted form builder with Russian and English interfaces, conditional fields, link and iframe publishing, local SQLite storage, CSV and XLSX exports. Run `./setup.sh` with Docker Compose v2 and OpenSSL, then open http://127.0.0.1:8090 and use the generated password. Keep .env private. This single-admin preview defaults to loopback. Use a protected HTTPS deployment for external access.
 
 Customize colors, logo and cover in Appearance. Use page breaks for multi-step surveys. Archive forms without losing responses and compare opens and conversions in Analytics. Files & backups lets you download a .bzf data backup and import copies as unpublished drafts. Keep these unencrypted files private. Credentials, queues and original links are excluded.
 

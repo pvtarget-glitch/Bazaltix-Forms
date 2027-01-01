@@ -7,6 +7,7 @@ services:
     environment:
       BAZALTIX_HUB_KEY: "${BAZALTIX_HUB_KEY:-}"
       BAZALTIX_HUB_ORIGIN: "${BAZALTIX_HUB_ORIGIN:-}"
+      FORMS_FLOW_KEY: "${FORMS_FLOW_KEY:-}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Run ./setup.sh first}"
       ANALYTICS_URL: "${ANALYTICS_URL:-}"
       ANALYTICS_KEY: "${ANALYTICS_KEY:-}"

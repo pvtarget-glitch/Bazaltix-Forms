@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 SIGNING = secrets.token_bytes(32)
 ROOT = Path(__file__).parent
 DB = ROOT / "data/forms.db"
@@ -88,6 +88,7 @@ def initialize():
           received TEXT NOT NULL, answers TEXT NOT NULL, event TEXT, destination TEXT,
           state TEXT NOT NULL, attempts INTEGER DEFAULT 0, due REAL, order_id TEXT
         );
+        CREATE TABLE IF NOT EXISTS flow_replies(eid TEXT PRIMARY KEY, title TEXT NOT NULL, fields TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS by_form ON replies(form,seq);
         CREATE INDEX IF NOT EXISTS by_due ON replies(due) WHERE due IS NOT NULL;
         """)
@@ -251,6 +252,7 @@ class Form(Model):
     description: str = Field(max_length=400)
     fields: list[Item] = Field(min_length=1, max_length=30)
     crm: bool = False
+    flow: bool = False
 
     @model_validator(mode="after")
     def check_fields(self):
@@ -355,7 +357,37 @@ def health():
 @app.get("/.well-known/bazaltix.json")
 def manifest():
     return {"spec": "1.0", "id": "forms", "name": "Bazaltix Forms", "version": VERSION,
-            "api": ["forms.submit.v1"], "publishes": ["crm.order.create.v1","forms.outcome.v1"], "accepts": []}
+            "api": ["forms.submit.v1"], "publishes": ["crm.order.create.v1","forms.outcome.v1","forms.reply.v1"], "accepts": []}
+
+
+@app.get("/api/v1/flow/forms")
+def flow_feed(form:str="",after:int|None=None,x_flow_key:str=Header("")):
+    key=os.getenv("FORMS_FLOW_KEY","")
+    if not re.fullmatch("[a-f0-9]{64}",key) or not secrets.compare_digest(key.encode(),x_flow_key.encode()):
+        raise HTTPException(403,"Flow отключён")
+    with database() as db:
+        rows=db.execute("SELECT id,live FROM forms WHERE live IS NOT NULL AND id NOT IN (SELECT form FROM archive)")
+        catalog=[]
+        for row in rows:
+            live=json.loads(row["live"])
+            if live.get("flow"):
+                fields=[{k:f[k] for k in ("id","kind","label","required")} for f in live["fields"] if f["kind"]!="file"]
+                catalog.append(dict(id=row["id"],title=live["title"],crm=live.get("crm",False),fields=fields))
+        if not form:
+            return dict(forms=catalog)
+        if not any(f["id"]==form for f in catalog):
+            raise HTTPException(404,"Форма не подключена")
+        if after is None:
+            return dict(cursor=db.execute("SELECT coalesce(max(seq),0) FROM replies WHERE form=?",(form,)).fetchone()[0],events=[])
+        if not 0<=after<2**63:
+            raise HTTPException(422)
+        events=[]
+        for row in db.execute("""SELECT r.seq,r.eid,r.answers,r.event IS NOT NULL direct,f.title,f.fields
+              FROM replies r JOIN flow_replies f ON f.eid=r.eid WHERE r.form=? AND r.seq>? ORDER BY r.seq LIMIT 25""",(form,after)):
+            answers={fid:value for fid,_,value in json.loads(row["answers"])}
+            data={"field."+fid:answers.get(fid,"") for fid in json.loads(row["fields"])}
+            events.append(dict(id=row["seq"],direct=bool(row["direct"]),data=dict(data,id=row["eid"],title=row["title"])))
+        return dict(cursor=events[-1]["id"] if events else after,events=events)
 
 
 @app.get("/api/cms-catalog", dependencies=[Depends(admin)])
@@ -505,6 +537,9 @@ def submit(id: str, body: Submission):
                       VALUES(?,?,?,?,?,?,?,?)""",
                    (id, eid, now, json.dumps(answers), event, endpoint,
                     "pending" if event else "local", time.time() if event else None))
+        if form.flow:
+            fields=[f.id for f in form.fields if f.kind!="file"]
+            db.execute("INSERT INTO flow_replies VALUES(?,?,?)",(eid,form.title,json.dumps(fields)))
         if body.upload:
             if db.execute("SELECT coalesce(sum(length(content)),0) FROM files").fetchone()[0] + len(content) > 512*1024**2:
                 raise HTTPException(507, "Лимит вложений исчерпан")
@@ -580,7 +615,7 @@ def manage(id: str, action: Literal["duplicate", "archive", "unarchive"], rev: i
         if action == "duplicate":
             draft = Form.model_validate_json(row["draft"])
             draft.title = draft.title[:96] + " (2)"
-            draft.crm = False
+            draft.flow = draft.crm = False
             id = uuid4().hex
             db.execute("INSERT INTO forms(id,draft) VALUES(?,?)", (id, draft.model_dump_json()))
         else:
@@ -674,7 +709,7 @@ def import_records(source):
                 # Preserve a distinct published revision as a second offline draft.
                 for variant in [draft] + ([live] if live and live != draft else []):
                     form = Form.model_validate(variant)
-                    form.crm = False
+                    form.flow = form.crm = False
                     saved = variant is draft
                     form.title = form.title[:90] + (" (copy)" if saved else " (live)")
                     db.execute("INSERT INTO forms(id,draft) VALUES(?,?)",

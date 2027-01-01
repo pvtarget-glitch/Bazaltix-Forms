@@ -186,6 +186,8 @@
               <div class="line"><h2>{{t('Настройки')}}</h2><button v-if="!id" @click="workshop">{{t('Шаблон мастерской')}}</button></div>
               <label>{{t('Название')}}<input v-model="form.title" maxlength="100" :placeholder="t('Например, заявка на ремонт')"></label>
               <label>{{t('Описание')}}<textarea v-model="form.description" maxlength="400" rows="2" :placeholder="t('Что нужно знать перед заполнением?')"></textarea></label>
+              <label class="inline"><input type="checkbox" v-model="form.flow">{{t('Передавать новые ответы в Flow')}}</label>
+              <small v-if="form.flow">{{t('После публикации Flow сможет читать ответы без вложений. Для заказов через Flow отключите прямую отправку в CRM.')}}</small>
               <label class="inline"><input type="checkbox" v-model="form.crm" :disabled="!connected&&!form.crm">{{t('Создавать заказы в CRM')}}</label>
               <small>{{connected?t('В CRM уйдут только название формы, имя и телефон.'):t('Подключите CRM через раздел «Интеграции».')}}</small>
             </div>

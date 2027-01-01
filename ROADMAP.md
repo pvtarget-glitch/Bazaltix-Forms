@@ -1,5 +1,7 @@
 # Bazaltix Forms · Roadmap
 
+0.7.0 · Новые ответы для Flow.
+
 [README](README.md) · [English](#english) · [Bazaltix](https://github.com/pvtarget-glitch/Bazaltix-Foundation/blob/main/CATALOG.md)
 
 0.4.0 — предварительная версия для локального тестирования. Проверка в Docker на машине пользователя ещё предстоит.

@@ -340,3 +340,24 @@ class Forms(unittest.TestCase):
             self.assertNotIn("Anna",str(sent))
             with main.database() as db:
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM conversions").fetchone()[0],0)
+
+    def test_flow_consent_and_cursor(self):
+        path="/api/v1/flow/forms"
+        self.publish()
+        self.submit().raise_for_status()
+        with patch.dict("os.environ",FORMS_FLOW_KEY="a"*64):
+            headers={"X-Flow-Key":"a"*64}
+            self.assertEqual(self.client.get(path,headers=self.admin).status_code,403)
+            self.assertFalse(self.client.get(path,headers=headers).json()["forms"])
+            self.body["flow"]=True
+            self.body["fields"].append(dict(id="upload",label="Private",kind="file",required=False))
+            self.client.post(f"/api/forms?action=publish&id={self.id}&rev=1",headers=self.admin,json=self.body).raise_for_status()
+            self.version=self.client.get(self.url).json()["version"]
+            self.submit().raise_for_status()
+            catalog=self.client.get(path,headers=headers).json()["forms"]
+            self.assertNotIn("upload",str(catalog))
+            result=self.client.get(path,params={"form":self.id,"after":0},headers=headers).json()
+            row,=result["events"]
+            self.assertEqual(row["data"]["field.p"],"+79000000001")
+            self.assertNotIn("field.upload",row["data"])
+            self.assertEqual(self.client.get(path,params={"form":self.id,"after":result["cursor"]},headers=headers).json()["events"],[])
