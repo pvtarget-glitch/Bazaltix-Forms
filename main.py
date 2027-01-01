@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 SIGNING = secrets.token_bytes(32)
 ROOT = Path(__file__).parent
 DB = ROOT / "data/forms.db"
@@ -356,6 +356,15 @@ def health():
 def manifest():
     return {"spec": "1.0", "id": "forms", "name": "Bazaltix Forms", "version": VERSION,
             "api": ["forms.submit.v1"], "publishes": ["crm.order.create.v1","forms.outcome.v1"], "accepts": []}
+
+
+@app.get("/api/cms-catalog", dependencies=[Depends(admin)])
+def cms_catalog():
+    with database() as db:
+        rows = db.execute("""SELECT id,live FROM forms WHERE live IS NOT NULL AND live!=''
+                             AND NOT EXISTS (SELECT 1 FROM archive WHERE form=forms.id)
+                             ORDER BY rowid DESC""")
+        return [{"id":row["id"],"title":json.loads(row["live"])["title"]} for row in rows]
 
 
 @app.get("/api/forms", dependencies=[Depends(admin)])

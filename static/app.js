@@ -160,6 +160,16 @@ const app=Vue.createApp({
         await this.files(this.fileOffset&&this.storage.items.length===1?this.fileOffset-30:this.fileOffset)
       }finally{this.busy=false}
     },
+    async cmsCatalog(){
+      this.busy=true
+      try{
+        const forms=await this.api('/api/cms-catalog')
+        const data=JSON.stringify({format:'bazaltix.forms/1',origin:location.origin,forms})
+        const blob=new Blob([data],{type:'application/json'})
+        if(blob.size>1048576)return this.notify('Каталог превышает 1 МиБ',true)
+        this.saveFile(blob,'bazaltix-forms.json')
+      }finally{this.busy=false}
+    },
     async backup(){
       this.busy=true
       try{this.saveFile(await this.api('/api/backup',null,true),'forms-'+Date.now()+'.bzf')}

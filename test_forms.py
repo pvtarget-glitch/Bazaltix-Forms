@@ -45,6 +45,17 @@ class Forms(unittest.TestCase):
     def submit(self):
         return self.client.post(self.url, json=dict(version=self.version, answers=self.answers))
 
+    def test_cms_catalog(self):
+        self.publish()
+        url = "/api/cms-catalog"
+        self.assertIn(self.client.get(url).status_code,(401,403))
+        self.submit().raise_for_status()
+        self.body["title"] = "Private draft"
+        self.client.post(f"/api/forms?action=draft&id={self.id}&rev=1",headers=self.admin,json=self.body).raise_for_status()
+        self.assertEqual(self.client.get(url,headers=self.admin).json(),[dict(id=self.id,title="Workshop")])
+        self.client.post(f"/api/forms?action=close&id={self.id}&rev=2",headers=self.admin,json=self.body).raise_for_status()
+        self.assertEqual(self.client.get(url,headers=self.admin).json(),[])
+
     def test_auth(self):
         self.publish()
         self.assertEqual(self.client.get(self.inbox).status_code, 401)

@@ -2,7 +2,7 @@
 
 # Bazaltix Forms
 
-**0.5.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE)
+**0.6.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE)
 
 Конструктор форм для небольших команд. Опубликуйте анкету по ссылке или вставьте на сайт через iframe. Ответы остаются на вашем сервере в SQLite. При желании подключите [Bazaltix CRM](https://github.com/pvtarget-glitch/Bazaltix-CRM) для создания заказов.
 
@@ -21,7 +21,7 @@ cd Bazaltix-Forms
 
 Если каталог уже клонирован, выполните в нём `git pull --ff-only && ./setup.sh`. При первом запуске скрипт создаёт файл .env с правами 600 и выводит пароль. Повторный запуск сохраняет настройки. Для смены пароля измените ADMIN_PASSWORD в .env (минимум 16 символов) и снова выполните `./setup.sh`.
 
-Откройте [127.0.0.1:8090](http://127.0.0.1:8090), введите пароль. В шапке появится v0.5.0. Для проверки сервиса выполните `curl -fsS http://127.0.0.1:8090/api/health`. Если порт занят, добавьте `FORMS_PORT=8091` в .env и перезапустите скрипт.
+Откройте [127.0.0.1:8090](http://127.0.0.1:8090), введите пароль. В шапке появится v0.6.0. Для проверки сервиса выполните `curl -fsS http://127.0.0.1:8090/api/health`. Если порт занят, добавьте `FORMS_PORT=8091` в .env и перезапустите скрипт.
 
 ## Конверсии в Bazaltix Analytics
 
@@ -140,7 +140,7 @@ uvicorn main:app --host 127.0.0.1 --port 8090 --no-access-log
 
 ## English
 
-**0.5.0 preview** · Self-hosted form builder with Russian and English interfaces, conditional fields, link and iframe publishing, local SQLite storage, CSV and XLSX exports. Run `./setup.sh` with Docker Compose v2 and OpenSSL, then open http://127.0.0.1:8090 and use the generated password. Keep .env private. This single-admin preview defaults to loopback. Use a protected HTTPS deployment for external access.
+**0.6.0 preview** · Self-hosted form builder with Russian and English interfaces, conditional fields, link and iframe publishing, local SQLite storage, CSV and XLSX exports. Run `./setup.sh` with Docker Compose v2 and OpenSSL, then open http://127.0.0.1:8090 and use the generated password. Keep .env private. This single-admin preview defaults to loopback. Use a protected HTTPS deployment for external access.
 
 Customize colors, logo and cover in Appearance. Use page breaks for multi-step surveys. Archive forms without losing responses and compare opens and conversions in Analytics. Files & backups lets you download a .bzf data backup and import copies as unpublished drafts. Keep these unencrypted files private. Credentials, queues and original links are excluded.
 
@@ -160,3 +160,11 @@ The first-run wizard includes five templates and a custom option. One PDF, JPEG 
 По умолчанию выключен. Для подключения используйте [инструкцию Hub](https://github.com/pvtarget-glitch/Bazaltix-Hub/blob/main/SSO.md) и команду `python3 pair.py enable forms` в каталоге Hub. Единственная роль admin даёт полный доступ ко всем формам и ответам. Билет действует 30 секунд и используется один раз. Сеанс продукта действует до 15 минут. Локальный вход продолжает работать при остановке Hub. Не публикуйте .env и резервные копии.
 
 Optional [Hub sign-in](https://github.com/pvtarget-glitch/Bazaltix-Hub/blob/main/SSO.md) is disabled by default. Local authentication remains independent. Hub grants an existing local identity for up to 15 minutes.
+
+## Каталог для Bazaltix CMS
+
+Войдите в Forms по адресу, доступному посетителям сайта. Для рабочего сайта используйте HTTPS. На вкладке «Поделиться» нажмите «Скачать каталог для CMS». Файл `bazaltix-forms.json` содержит адрес сервиса и названия с ID всех опубликованных форм. Перед установкой можно оставить только нужные элементы массива `forms`. Не размещайте каталог в публичной директории.
+
+Поместите файл в `storage/` установленной [CMS](https://github.com/pvtarget-glitch/Bazaltix-CMS) и обновите редактор. Для добавления и удаления форм в списке замените файл повторно. Публикация новых вопросов в той же форме применяется без замены каталога. Ответы идут непосредственно в Forms. Создание заказов включается в самой форме после настройки CRM.
+
+**English.** Open Forms via its public HTTPS origin. Under Share, download the CMS catalog and place it in CMS storage outside the public directory. Refresh the editor and select the form in a request block. Export again to refresh the list of published forms. No credentials or responses are exported.

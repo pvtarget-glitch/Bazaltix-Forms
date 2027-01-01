@@ -239,6 +239,9 @@
           <div class="row"><button class="primary" @click="copy(link)">{{t('Копировать ссылку')}}</button><a :href="link" target="_blank" rel="noopener noreferrer">{{t('Открыть ↗')}}</a></div>
           <label>{{t('Код для сайта')}}<textarea rows="4" readonly :value="embed" @focus="$event.target.select()"></textarea></label>
           <div class="line"><button @click="copy(embed)">{{t('Копировать HTML')}}</button><button class="danger" @click="save('close')" :disabled="busy">{{t('Снять с публикации')}}</button></div>
+          <h3>Bazaltix CMS</h3>
+          <p>{{t('Каталог содержит названия и ID всех опубликованных форм. Поместите файл в storage CMS и откройте блок «Форма заявки».')}}</p>
+          <button :disabled="busy" @click="cmsCatalog">{{t('Скачать каталог для CMS')}}</button>
         </section>
         <section v-if="tab==='inbox'">
           <div class="line"><form class="row" @submit.prevent="inbox(0)"><input v-model="query" :placeholder="t('Поиск по ответам')"><button>{{t('Обновить')}}</button></form>

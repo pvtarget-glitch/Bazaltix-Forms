@@ -5,6 +5,9 @@ function t(value){
   return locale.value==='en' && Object.hasOwn(english,value)?english[value]:value
 }
 const english={
+  "Каталог превышает 1 МиБ":"Catalog exceeds 1 MiB",
+  "Скачать каталог для CMS":"Download CMS catalog",
+  "Каталог содержит названия и ID всех опубликованных форм. Поместите файл в storage CMS и откройте блок «Форма заявки».":"Includes titles and IDs of all published forms. Place the file in CMS storage and open a request form block.",
   "Закрыть": "Close",
   "✓ Ответ отправлен": "✓ Response submitted",
   "Спасибо!": "Thank you!",
