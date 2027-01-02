@@ -249,7 +249,7 @@
           <div class="line"><form class="row" @submit.prevent="inbox(0)"><input v-model="query" :placeholder="t('Поиск по ответам')"><button>{{t('Обновить')}}</button></form>
             <div class="row"><button @click="download('csv')">↓ CSV</button><button @click="download('xlsx')">↓ Excel</button></div></div>
           <p v-if="!items.length">{{t('Ответов пока нет или они не подходят под фильтр.')}}</p>
-          <article class="bz-card reply" v-for="r in items" :key="r.id">
+          <article class="bz-card reply" v-for="r in items" :key="r.id" :id="'reply-'+r.id" tabindex="-1">
             <div class="line"><strong>{{date(r.received)}}</strong>
               <span :class="r.order?'bz-success':'bz-muted'">{{status(r)}}</span>
               <button v-if="!r.blocked&&!r.due&&!r.order&&r.state!=='local'" @click="retry(r.id)">{{t('Повторить отправку')}}</button>

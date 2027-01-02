@@ -1,5 +1,7 @@
 # Bazaltix Forms · Roadmap
 
+0.8.0 · Центр уведомлений Hub. Forms сообщает о новых ответах. Ссылка открывает нужный ответ в форме. Поля анкеты и файлы остаются в Forms.
+
 0.7.0 · Новые ответы для Flow.
 
 [README](README.md) · [English](#english) · [Bazaltix](https://github.com/pvtarget-glitch/Bazaltix-Foundation/blob/main/CATALOG.md)

@@ -90,7 +90,16 @@ const app=Vue.createApp({
       try{Object.assign(this,await this.api('/api/public/'+publicId));document.documentElement.style.background=this.form.design.background}finally{this.loading=false}
     }else{
       window.onbeforeunload=e=>{if(this.token&&this.dirty){e.preventDefault();e.returnValue=''}}
-      if(this.token)await this.reload()
+      if(this.token){
+        const match=location.hash.match(/^#reply=([a-f0-9]{32})\.([a-f0-9-]{36})$/)
+        await this.reload(match?.[1])
+        if(match&&this.id===match[1]){
+          history.replaceState(null,'','/')
+          await this.inbox(0)
+          await this.$nextTick()
+          document.getElementById('reply-'+match[2])?.focus()
+        }
+      }
     }
   },
   methods:{

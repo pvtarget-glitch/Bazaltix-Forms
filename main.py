@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 SIGNING = secrets.token_bytes(32)
 ROOT = Path(__file__).parent
 DB = ROOT / "data/forms.db"
@@ -770,4 +770,13 @@ def hub_session(account,ttl):
     return token
 
 
+def inbox_events(account):
+    with database() as db:
+        args=()
+        rows=db.execute("""SELECT seq,CAST(strftime('%s',received) AS INTEGER),'reply',form||'.'||eid
+            FROM replies ORDER BY seq DESC LIMIT 30""",args)
+        return [dict(id=i,at=at,kind=kind,obj=str(obj)) for i,at,kind,obj in rows if at]
+
+
+hub_login.install_feed(app,"forms",lambda:DB,inbox_events)
 hub_login.install(app,"forms","bz.forms",lambda:DB,hub_session)
