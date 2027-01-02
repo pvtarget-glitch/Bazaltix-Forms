@@ -84,22 +84,41 @@ def install_feed(app, product, db_path, read):
         return JSONResponse({},403,headers=headers)
 
 
-def install_search(app, product, db_path, read):
+def install_search(app, product, db_path, read, links):
     from fastapi.responses import JSONResponse
 
-    @app.post("/api/hub/search",include_in_schema=False)
-    def search(request:Request, body:dict):
-        headers={"Cache-Control":"no-store"}
+    headers={"Cache-Control":"no-store"}
+
+    def authorize(request,scope):
         key=os.getenv("BAZALTIX_HUB_KEY","")
         origin=os.getenv("BAZALTIX_HUB_ORIGIN","").rstrip("/")
         auth=request.headers.get("authorization","")
-        query=body.get("query")
         if (origin and request.headers.get("origin")==origin and re.fullmatch("[0-9a-f]{64}",key)
-                and auth.startswith("Bearer ") and len(auth)<=2048
-                and isinstance(query,str) and 2<=len(query.strip())<=100):
-            actor=consume(auth[7:],"search:"+product,origin,key,db_path())
+                and auth.startswith("Bearer ") and len(auth)<=2048):
+            actor=consume(auth[7:],scope+":"+product,origin,key,db_path())
             if actor and (product=="desk" or actor=="admin"):
-                rows=read(actor,query.strip())
-                if rows is not None:
-                    return JSONResponse({"results":rows},headers=headers)
+                return actor
+
+    @app.post("/api/hub/search",include_in_schema=False)
+    def search(request:Request, body:dict):
+        query=body.get("query")
+        actor=authorize(request,"search")
+        if actor and isinstance(query,str) and 2<=len(query.strip())<=100:
+            rows=read(actor,query.strip())
+            if rows is not None:
+                return JSONResponse({"results":rows},headers=headers)
+        return JSONResponse({},403,headers=headers)
+
+    @app.post("/api/hub/client",include_in_schema=False)
+    def client(request:Request, body:dict):
+        orders=body.get("orders")
+        org=body.get("org")
+        actor=authorize(request,"client")
+        ids=r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
+        if (actor and isinstance(orders,list) and 1<=len(orders)<=10 and
+                all(isinstance(v,str) and re.fullmatch(ids,v) for v in orders) and
+                (product!="docs" or isinstance(org,str) and re.fullmatch(ids,org))):
+            rows=links(actor,orders,org)
+            if rows is not None:
+                return JSONResponse({"results":rows[:20],"more":len(rows)>20},headers=headers)
         return JSONResponse({},403,headers=headers)

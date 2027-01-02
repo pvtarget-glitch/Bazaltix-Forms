@@ -2,11 +2,17 @@
 
 # Bazaltix Forms
 
-**0.9.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE)
+**0.10.0 · Предварительная версия** · [English](#english) · [Roadmap](ROADMAP.md) · [MIT](LICENSE)
 
 Конструктор форм для небольших команд. Опубликуйте анкету по ссылке или вставьте на сайт через iframe. Ответы остаются на вашем сервере в SQLite. При желании подключите [Bazaltix CRM](https://github.com/pvtarget-glitch/Bazaltix-CRM) для создания заказов.
 
 ![Оформление и предпросмотр](assets/appearance.png)
+
+## Карточка клиента в Hub
+
+Hub 0.23.0 собирает карточку клиента по заказам CRM. В поиске Ctrl+K выберите результат «Клиент». Администратор видит ссылки на ответы, для которых текущая CRM вернула идентификатор заказа. В карточку передаются название формы и номер ответа без содержимого полей.
+
+Подключение через [единый вход](https://github.com/pvtarget-glitch/Bazaltix-Hub/blob/main/SSO.md) необязательно. Локальная работа сохраняется.
 
 ## Поиск в Hub 0.22.0
 
@@ -162,7 +168,7 @@ Optional Hub 0.19.0 inbox integration uses existing SSO mappings. Local operatio
 
 Opt in per form and publish before creating a workflow. File fields are excluded.
 
-**0.9.0 preview** · Self-hosted form builder with Russian and English interfaces, conditional fields, link and iframe publishing, local SQLite storage, CSV and XLSX exports. Run `./setup.sh` with Docker Compose v2 and OpenSSL, then open http://127.0.0.1:8090 and use the generated password. Keep .env private. This single-admin preview defaults to loopback. Use a protected HTTPS deployment for external access.
+**0.10.0 preview** · Self-hosted form builder with Russian and English interfaces, conditional fields, link and iframe publishing, local SQLite storage, CSV and XLSX exports. Run `./setup.sh` with Docker Compose v2 and OpenSSL, then open http://127.0.0.1:8090 and use the generated password. Keep .env private. This single-admin preview defaults to loopback. Use a protected HTTPS deployment for external access.
 
 Customize colors, logo and cover in Appearance. Use page breaks for multi-step surveys. Archive forms without losing responses and compare opens and conversions in Analytics. Files & backups lets you download a .bzf data backup and import copies as unpublished drafts. Keep these unencrypted files private. Credentials, queues and original links are excluded.
 

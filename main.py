@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 SIGNING = secrets.token_bytes(32)
 ROOT = Path(__file__).parent
 DB = ROOT / "data/forms.db"
@@ -799,5 +799,15 @@ def search_hub(account,query):
     return results
 
 
-hub_login.install_search(app,"forms",lambda:DB,search_hub)
+def client_links(account,orders,org):
+    marks=",".join("?" for _ in orders)
+    with database() as db:
+        rows=db.execute(f"""SELECT r.order_id,r.form,r.eid,r.seq,f.draft
+            FROM replies r JOIN forms f ON r.form=f.id
+            WHERE r.order_id IN ({marks}) AND r.destination=? ORDER BY r.seq DESC LIMIT 21""",(*orders,CRM))
+        return [dict(order=oid,kind="reply",obj=form+"."+eid,title=("№"+str(seq)+" · "+json.loads(draft)["title"])[:120])
+                for oid,form,eid,seq,draft in rows]
+
+
+hub_login.install_search(app,"forms",lambda:DB,search_hub,client_links)
 hub_login.install(app,"forms","bz.forms",lambda:DB,hub_session)
