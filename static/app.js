@@ -95,7 +95,7 @@ const app=Vue.createApp({
         await this.reload(match?.[1])
         if(match&&this.id===match[1]){
           history.replaceState(null,'','/')
-          await this.inbox(0)
+          await this.inbox(0,match[2])
           await this.$nextTick()
           document.getElementById('reply-'+match[2])?.focus()
         }
@@ -360,9 +360,10 @@ const app=Vue.createApp({
       }finally{this.busy=false}
     },
     path(){return '/api/forms/'+this.id+'/replies?q='+encodeURIComponent(this.query)},
-    async inbox(offset){
+    async inbox(offset,focus){
       const id=this.id
-      const list=await this.api(this.path()+'&offset='+offset)
+      const list=await this.api(this.path()+'&offset='+offset+(focus?'&focus='+encodeURIComponent(focus):''))
+      offset=list.offset
       if(id!==this.id)return
       this.offset=offset;this.tab='inbox';this.items=list.items;this.more=list.more
       if(!this.query&&!offset&&!list.more)this.current.count=list.items.length

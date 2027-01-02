@@ -82,3 +82,24 @@ def install_feed(app, product, db_path, read):
                 if events is not None:
                     return JSONResponse({"events":events},headers=headers)
         return JSONResponse({},403,headers=headers)
+
+
+def install_search(app, product, db_path, read):
+    from fastapi.responses import JSONResponse
+
+    @app.post("/api/hub/search",include_in_schema=False)
+    def search(request:Request, body:dict):
+        headers={"Cache-Control":"no-store"}
+        key=os.getenv("BAZALTIX_HUB_KEY","")
+        origin=os.getenv("BAZALTIX_HUB_ORIGIN","").rstrip("/")
+        auth=request.headers.get("authorization","")
+        query=body.get("query")
+        if (origin and request.headers.get("origin")==origin and re.fullmatch("[0-9a-f]{64}",key)
+                and auth.startswith("Bearer ") and len(auth)<=2048
+                and isinstance(query,str) and 2<=len(query.strip())<=100):
+            actor=consume(auth[7:],"search:"+product,origin,key,db_path())
+            if actor and (product=="desk" or actor=="admin"):
+                rows=read(actor,query.strip())
+                if rows is not None:
+                    return JSONResponse({"results":rows},headers=headers)
+        return JSONResponse({},403,headers=headers)

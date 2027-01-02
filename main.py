@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 SIGNING = secrets.token_bytes(32)
 ROOT = Path(__file__).parent
 DB = ROOT / "data/forms.db"
@@ -554,10 +554,14 @@ def submit(id: str, body: Submission):
 
 @app.get("/api/forms/{id}/replies", dependencies=[Depends(admin)])
 def replies(id: str, q: str = Query("", max_length=100), export: Literal["csv", "xlsx", ""] = "",
-            offset: int = Query(0, ge=0)):
+            offset: int = Query(0, ge=0), focus: UUID|None = None):
     rows = []
     cfg = config()
     with database() as db:
+        if focus and not q and not export:
+            newer=db.execute("""SELECT count(*) FROM replies WHERE form=? AND seq>(
+                SELECT seq FROM replies WHERE form=? AND eid=?)""",(id,id,str(focus))).fetchone()[0]
+            offset=newer//50*50
         for r in db.execute("SELECT * FROM replies WHERE form=? ORDER BY seq DESC", (id,)):
             answers = json.loads(r["answers"])
             if q.casefold() not in " ".join(v for _, _, v in answers).casefold():
@@ -573,7 +577,7 @@ def replies(id: str, q: str = Query("", max_length=100), export: Literal["csv", 
             if not export and len(rows) > offset + 50:
                 break
     if not export:
-        return {"items": rows[offset:offset+50], "more": len(rows) > offset + 50}
+        return {"offset":offset,"items": rows[offset:offset+50], "more": len(rows) > offset + 50}
     columns = dict.fromkeys((key, label) for r in rows for key, label, v in r["answers"])
     table = [["UTC", "CRM", "Order ID", *[label for _, label in columns]]]
     for r in rows:
@@ -779,4 +783,21 @@ def inbox_events(account):
 
 
 hub_login.install_feed(app,"forms",lambda:DB,inbox_events)
+def search_hub(account,query):
+    needle=query.casefold()
+    results=[]
+    with database() as db:
+        names={r["id"]:json.loads(r["draft"])["title"] for r in db.execute("SELECT id,draft FROM forms")}
+        for seq,form,eid,answers in db.execute("SELECT seq,form,eid,answers FROM replies ORDER BY seq DESC"):
+            if form not in names:
+                continue
+            if (needle in f"{names[form]} #{seq} {eid}".casefold() or
+                    any(needle in str(value).casefold() for _,_,value in json.loads(answers))):
+                results.append(dict(kind="reply",obj=form+"."+eid,title=f"№{seq} · {names[form]}"[:120]))
+                if len(results)==10:
+                    break
+    return results
+
+
+hub_login.install_search(app,"forms",lambda:DB,search_hub)
 hub_login.install(app,"forms","bz.forms",lambda:DB,hub_session)
